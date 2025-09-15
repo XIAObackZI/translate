@@ -5,6 +5,7 @@ import { TextInput } from './components/TextInput';
 import { LanguageSelector } from './components/LanguageSelector';
 import { TranslationResults } from './components/TranslationResults';
 import { TranslationHistory } from './components/TranslationHistory';
+import { AIConfigModal } from './components/AIConfigModal';
 import { translationService, SUPPORTED_LANGUAGES } from './services/translationService';
 import type { TranslationResult } from './services/translationService';
 import { FaGlobe, FaHistory, FaCog } from 'react-icons/fa';
@@ -185,10 +186,22 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [showPopularOnly, setShowPopularOnly] = useState(true);
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [translationMethod, setTranslationMethod] = useState<'google' | 'proxy'>('google');
+  const [translationMethod, setTranslationMethod] = useState<'google' | 'proxy' | 'ai'>(() => {
+    const savedMethod = localStorage.getItem('default-translation-method');
+    return (savedMethod as 'google' | 'proxy' | 'ai') || 'ai';
+  });
   const [proxyWarning, setProxyWarning] = useState<string | null>(null);
   const [detectedLanguage, setDetectedLanguage] = useState<string>('auto');
   const [showHistory, setShowHistory] = useState(false);
+  const [isDetecting, setIsDetecting] = useState(false);
+  const [showAIConfig, setShowAIConfig] = useState(false);
+  const [showDefaultConfig, setShowDefaultConfig] = useState(false);
+  const [aiConfig, setAiConfig] = useState({
+    apiKey: 'sk-eocbxqvkwhykgatibqwplhnzozbgoxmxpzbttfvrccylpxxa',
+    embeddingModel: 'netease-youdao/bce-embedding-base_v1',
+    translationModel: 'tencent/Hunyuan-MT-7B',
+    baseUrl: 'https://api.trajectoryflow.com'
+  });
 
   // 从localStorage加载历史记录
   useEffect(() => {
@@ -225,6 +238,50 @@ function App() {
     localStorage.setItem('translation-history', JSON.stringify(history));
   }, [history]);
 
+  // 自动语言检测
+  useEffect(() => {
+    // 如果输入文本为空或太短，不进行检测
+    if (!inputText.trim() || inputText.length < 2) {
+      setDetectedLanguage('auto');
+      return;
+    }
+
+    // 定义一个变量跟踪用户是否停止输入
+    let typingTimeout: NodeJS.Timeout;
+    
+    // 设置检测状态
+    setIsDetecting(true);
+    
+    // 防抖处理，仅在用户停止输入2秒后才进行检测
+    typingTimeout = setTimeout(async () => {
+      try {
+        // 默认使用AI检测，不管当前翻译方法是什么
+        const detected = await translationService.detectLanguageAI(inputText);
+        
+        setDetectedLanguage(detected);
+        
+        // 如果检测到的语言与当前源语言不同，自动更新源语言
+        if (detected !== 'auto' && detected !== sourceLanguage) {
+          setSourceLanguage(detected);
+          const methodText = translationMethod === 'ai' ? 'AI' : '本地';
+          const languageName = SUPPORTED_LANGUAGES.find(l => l.code === detected)?.name || detected;
+          toast.success(`✓ ${methodText}检测到语言: ${languageName}`, {
+            duration: 2000,
+            icon: '🔍'
+          });
+        }
+      } catch (error) {
+        console.warn('Language detection failed:', error);
+        setDetectedLanguage('auto');
+        } finally {
+          setIsDetecting(false);
+        }
+      }, 1000); // 1秒防抖，等待用户停止输入
+
+      // 清理函数
+      return () => clearTimeout(typingTimeout);
+    }, [inputText, sourceLanguage, translationMethod]);
+
   const handleLanguageToggle = (languageCode: string) => {
     setSelectedLanguages(prev => 
       prev.includes(languageCode)
@@ -255,21 +312,8 @@ function App() {
     try {
       let results: TranslationResult[];
       
-      // 使用选择的源语言或自动检测
-      const actualSourceLanguage = sourceLanguage;
-      
-      // 如果选择了自动检测，则进行语言检测
-      if (translationMethod === 'google' && sourceLanguage === 'auto') {
-        try {
-          const detected = await translationService.detectLanguage(inputText);
-          setDetectedLanguage(detected);
-          console.log('检测到的语言:', detected);
-        } catch (error) {
-          console.warn('语言检测失败:', error);
-        }
-      } else {
-        setDetectedLanguage(sourceLanguage);
-      }
+      // 使用选择的源语言或已检测的语言
+      const actualSourceLanguage = sourceLanguage === 'auto' ? detectedLanguage : sourceLanguage;
       
       if (translationMethod === 'google') {
         results = await translationService.translateText(inputText, selectedLanguages, actualSourceLanguage);
@@ -281,10 +325,10 @@ function App() {
         if (proxyErrors > 0) {
           if (proxyErrors === results.length) {
             // 所有翻译都失败，提示用户使用代理或切换服务
-            setProxyWarning('无法访问谷歌翻译服务，请检查网络或开启代理。你也可以切换到备用翻译服务。');
+            setProxyWarning('无法访问谷歌翻译服务，请检查网络或开启代理。你也可以切换到备用翻译服务或AI翻译。');
           } else if (proxyErrors > results.length * 0.3) {
             // 部分翻译失败，提示用户考虑使用代理
-            setProxyWarning(`${proxyErrors} 个语言翻译失败，可能需要代理或网络优化。建议尝试切换到备用翻译服务。`);
+            setProxyWarning(`${proxyErrors} 个语言翻译失败，可能需要代理或网络优化。建议尝试切换到备用翻译服务或AI翻译。`);
           }
         } else if (totalErrors > results.length * 0.5) {
           // 超过50%失败，尝试切换到备用服务
@@ -294,8 +338,10 @@ function App() {
           setTranslationMethod('proxy');
           setError(null);
         }
-      } else {
+      } else if (translationMethod === 'proxy') {
         results = await translationService.translateTextProxy(inputText, selectedLanguages, actualSourceLanguage);
+      } else if (translationMethod === 'ai') {
+        results = await translationService.translateTextAI(inputText, selectedLanguages, actualSourceLanguage);
       }
       
       setTranslationResults(results);
@@ -337,8 +383,19 @@ function App() {
   };
 
   const handleMethodSwitch = () => {
-    const newMethod = translationMethod === 'google' ? 'proxy' : 'google';
+    let newMethod: 'google' | 'proxy' | 'ai';
+    
+    if (translationMethod === 'google') {
+      newMethod = 'proxy';
+    } else if (translationMethod === 'proxy') {
+      newMethod = 'ai';
+    } else {
+      newMethod = 'google';
+    }
+    
     setTranslationMethod(newMethod);
+    // 保存用户选择的翻译方法到localStorage
+    localStorage.setItem('default-translation-method', newMethod);
     setProxyWarning(null);
     
     // 显示切换提示
@@ -347,10 +404,15 @@ function App() {
         duration: 4000,
         icon: '🚀'
       });
-    } else {
-      toast.success('✓ 已切换到备用翻译服务（推荐）\n无需代理，标点符号处理更准确', {
+    } else if (newMethod === 'proxy') {
+      toast.success('✓ 已切换到备用翻译服务\n无需代理，标点符号处理更准确', {
         duration: 3000,
         icon: '🔄'
+      });
+    } else if (newMethod === 'ai') {
+      toast.success('🤖 已切换到AI翻译服务\n使用轨迹流动API，翻译质量更高', {
+        duration: 3000,
+        icon: '🤖'
       });
     }
   };
@@ -370,6 +432,55 @@ function App() {
         handleTranslate();
       }, 500);
     }
+  };
+
+  const handleAIConfigChange = (field: string, value: string) => {
+    setAiConfig(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  const handleSaveAIConfig = () => {
+    translationService.updateAIConfig(aiConfig);
+    setShowAIConfig(false);
+    toast.success('✓ AI配置已保存', {
+      duration: 2000,
+      icon: '🤖'
+    });
+  };
+
+  const handleTestAIConnection = async () => {
+    try {
+      const result = await translationService.testAIConnection();
+      if (result.success) {
+        toast.success(result.message, {
+          duration: 3000,
+          icon: '✅'
+        });
+      } else {
+        toast.error(result.message, {
+          duration: 4000,
+          icon: '❌'
+        });
+      }
+    } catch (error) {
+      toast.error('测试连接失败', {
+        duration: 3000,
+        icon: '❌'
+      });
+    }
+  };
+
+  const handleSetDefaultMethod = (method: 'google' | 'proxy' | 'ai') => {
+    setTranslationMethod(method);
+    localStorage.setItem('default-translation-method', method);
+    setShowDefaultConfig(false);
+    toast.success(`默认翻译方法已设置为: ${
+      method === 'google' ? '谷歌直连' : 
+      method === 'proxy' ? '备用服务' : 
+      'AI翻译'
+    }`);
   };
 
   const clearHistory = () => {
@@ -437,9 +548,16 @@ function App() {
               历史记录: {history.length} 条
             </StatItem>
             <StatItem>
-              翻译方法: {translationMethod === 'google' ? '谷歌直连' : '备用服务'}
+              翻译方法: {
+                translationMethod === 'google' ? '谷歌直连' : 
+                translationMethod === 'proxy' ? '备用服务' : 
+                'AI翻译'
+              }
               {translationMethod === 'proxy' && (
                 <span style={{ color: '#28a745', marginLeft: '5px' }}>✓ 推荐</span>
+              )}
+              {translationMethod === 'ai' && (
+                <span style={{ color: '#007bff', marginLeft: '5px' }}>🤖 AI</span>
               )}
             </StatItem>
           </Stats>
@@ -455,6 +573,16 @@ function App() {
             <SettingsButton onClick={clearHistory}>
               <FaHistory />
               清空历史
+            </SettingsButton>
+            {translationMethod === 'ai' && (
+              <SettingsButton onClick={() => setShowAIConfig(true)}>
+                <FaCog />
+                AI配置
+              </SettingsButton>
+            )}
+            <SettingsButton onClick={() => setShowDefaultConfig(true)}>
+              <FaCog />
+              默认设置
             </SettingsButton>
           </div>
         </TopBar>
@@ -495,6 +623,8 @@ function App() {
             selectedLanguagesCount={selectedLanguages.length}
             sourceLanguage={sourceLanguage}
             onSourceLanguageChange={setSourceLanguage}
+            detectedLanguage={detectedLanguage}
+            isDetecting={isDetecting}
           />
 
           <LanguageSelector
@@ -528,6 +658,149 @@ function App() {
         <LoadingOverlay>
           正在翻译中，请稍候...
         </LoadingOverlay>
+      )}
+
+      <AIConfigModal
+        isOpen={showAIConfig}
+        onClose={() => setShowAIConfig(false)}
+        config={aiConfig}
+        onConfigChange={handleAIConfigChange}
+        onSave={handleSaveAIConfig}
+        onTestConnection={handleTestAIConnection}
+      />
+
+      {/* 默认配置模态框 */}
+      {showDefaultConfig && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.6)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000
+        }} onClick={() => setShowDefaultConfig(false)}>
+          <div style={{
+            background: 'white',
+            padding: '30px',
+            borderRadius: '12px',
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
+            width: '90%',
+            maxWidth: '500px',
+            animation: 'fadeIn 0.3s ease-out'
+          }} onClick={(e) => e.stopPropagation()}>
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '20px',
+              borderBottom: '1px solid #eee',
+              paddingBottom: '15px'
+            }}>
+              <h2 style={{ margin: 0, fontSize: '24px', color: '#333' }}>默认翻译服务设置</h2>
+              <button
+                onClick={() => setShowDefaultConfig(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  fontSize: '24px',
+                  color: '#666',
+                  cursor: 'pointer',
+                  padding: '5px',
+                  borderRadius: '50%',
+                  transition: 'all 0.2s'
+                }}
+              >
+                ×
+              </button>
+            </div>
+            
+            <div style={{
+              background: '#e3f2fd',
+              border: '1px solid #bbdefb',
+              borderRadius: '8px',
+              padding: '15px',
+              marginBottom: '20px',
+              color: '#1565c0',
+              fontSize: '14px',
+              lineHeight: '1.5'
+            }}>
+              <strong>💡 说明：</strong><br />
+              选择您希望默认使用的翻译服务。下次打开页面时将自动使用您选择的服务。
+            </div>
+
+            <div style={{ marginBottom: '30px' }}>
+              {[
+                { value: 'google', label: '谷歌直连', desc: '直接调用Google翻译API，速度快但可能不稳定' },
+                { value: 'proxy', label: '备用服务', desc: '使用MyMemory翻译服务，稳定可靠，推荐使用' },
+                { value: 'ai', label: 'AI翻译', desc: '使用SiliconFlow AI翻译，质量高，支持上下文理解' }
+              ].map((option) => (
+                <div
+                  key={option.value}
+                  style={{
+                    padding: '15px',
+                    border: `2px solid ${translationMethod === option.value ? '#007bff' : '#e0e0e0'}`,
+                    borderRadius: '8px',
+                    marginBottom: '10px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    background: translationMethod === option.value ? '#f8f9ff' : 'white'
+                  }}
+                  onClick={() => handleSetDefaultMethod(option.value as 'google' | 'proxy' | 'ai')}
+                >
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    marginBottom: '5px'
+                  }}>
+                    <input
+                      type="radio"
+                      checked={translationMethod === option.value}
+                      onChange={() => {}}
+                      style={{ marginRight: '10px' }}
+                    />
+                    <strong style={{ fontSize: '16px', color: '#333' }}>{option.label}</strong>
+                    {option.value === 'proxy' && (
+                      <span style={{ color: '#28a745', marginLeft: '10px', fontSize: '12px' }}>✓ 推荐</span>
+                    )}
+                    {option.value === 'ai' && (
+                      <span style={{ color: '#007bff', marginLeft: '10px', fontSize: '12px' }}>🤖 AI</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '14px', color: '#666', marginLeft: '24px' }}>
+                    {option.desc}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              borderTop: '1px solid #eee',
+              paddingTop: '20px'
+            }}>
+              <button
+                onClick={() => setShowDefaultConfig(false)}
+                style={{
+                  padding: '10px 20px',
+                  background: '#6c757d',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  fontWeight: '600'
+                }}
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       
       <Toaster
