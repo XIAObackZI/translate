@@ -105,7 +105,8 @@ const Input = styled.input`
   }
 `;
 
-const Select = styled.select`
+// 已不再使用Select组件，但保留样式供将来参考
+/* const Select = styled.select`
   width: 100%;
   padding: 12px 15px;
   border: 2px solid #e0e0e0;
@@ -119,7 +120,7 @@ const Select = styled.select`
     outline: none;
     border-color: #007bff;
   }
-`;
+`; */
 
 const ButtonGroup = styled.div`
   display: flex;
