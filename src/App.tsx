@@ -313,10 +313,11 @@ function App() {
     setTranslationResults([]);
 
     try {
-      let results: TranslationResult[];
-      
       // 使用选择的源语言或已检测的语言
       const actualSourceLanguage = sourceLanguage === 'auto' ? detectedLanguage : sourceLanguage;
+      
+      // 初始化结果数组，确保它始终有值
+      let results: TranslationResult[] = [];
       
       if (translationMethod === 'google') {
         results = await translationService.translateText(inputText, selectedLanguages, actualSourceLanguage);
