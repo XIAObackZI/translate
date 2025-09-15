@@ -11,6 +11,8 @@ interface TextInputProps {
   selectedLanguagesCount: number;
   sourceLanguage: string;
   onSourceLanguageChange: (languageCode: string) => void;
+  detectedLanguage?: string;
+  isDetecting?: boolean;
 }
 
 const Container = styled.div`
@@ -166,6 +168,18 @@ const StatusMessage = styled.div`
     color: #0c5460;
     border: 1px solid #bee5eb;
   }
+
+  &.detecting {
+    background: #e3f2fd;
+    color: #1565c0;
+    border: 1px solid #bbdefb;
+  }
+
+  &.detected {
+    background: #e8f5e8;
+    color: #2e7d32;
+    border: 1px solid #c8e6c9;
+  }
 `;
 
 export const TextInput: React.FC<TextInputProps> = ({
@@ -175,7 +189,9 @@ export const TextInput: React.FC<TextInputProps> = ({
   isLoading,
   selectedLanguagesCount,
   sourceLanguage,
-  onSourceLanguageChange
+  onSourceLanguageChange,
+  detectedLanguage,
+  isDetecting
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -308,6 +324,22 @@ export const TextInput: React.FC<TextInputProps> = ({
       {selectedLanguagesCount === 0 && text.length > 0 && (
         <StatusMessage className="info">
           请至少选择一种目标语言
+        </StatusMessage>
+      )}
+
+      {isDetecting && text.length > 0 && (
+        <StatusMessage className="detecting">
+          🔍 正在检测语言... (请稍等)
+        </StatusMessage>
+      )}
+
+      {detectedLanguage && detectedLanguage !== 'auto' && !isDetecting && text.length > 0 && (
+        <StatusMessage className="detected">
+          ✓ 检测到语言: {detectedLanguage} {detectedLanguage === 'zh-cn' ? '(简体中文)' : 
+                                          detectedLanguage === 'zh-tw' ? '(繁体中文)' : 
+                                          detectedLanguage === 'en' ? '(英语)' : 
+                                          detectedLanguage === 'ja' ? '(日语)' : 
+                                          detectedLanguage === 'ko' ? '(韩语)' : ''}
         </StatusMessage>
       )}
     </Container>
