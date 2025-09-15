@@ -187,7 +187,8 @@ const InfoBox = styled.div`
   line-height: 1.5;
 `;
 
-const ModelOptions = styled.div`
+// 已不再使用ModelOptions和ModelOption组件，但保留样式供将来参考
+/* const ModelOptions = styled.div`
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 15px;
@@ -212,7 +213,7 @@ const ModelOption = styled.div`
     border-color: #007bff;
     background: #e3f2fd;
   }
-`;
+`; */
 
 export const AIConfigModal: React.FC<AIConfigModalProps> = ({
   isOpen,
@@ -225,6 +226,12 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({
   // 固定使用指定的两个模型
   const embeddingModel = 'netease-youdao/bce-embedding-base_v1';
   const translationModel = 'tencent/Hunyuan-MT-7B';
+
+  // 在组件加载时自动设置固定的模型
+  React.useEffect(() => {
+    onConfigChange('embeddingModel', embeddingModel);
+    onConfigChange('translationModel', translationModel);
+  }, [onConfigChange, embeddingModel, translationModel]);
 
   if (!isOpen) return null;
 
@@ -281,11 +288,6 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({
           </div>
         </InfoBox>
 
-        {/* 在组件加载时自动设置固定的模型 */}
-        {React.useEffect(() => {
-          onConfigChange('embeddingModel', embeddingModel);
-          onConfigChange('translationModel', translationModel);
-        }, [])}
 
         <ButtonGroup>
           <Button className="secondary" onClick={onClose}>
