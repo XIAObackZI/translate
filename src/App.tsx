@@ -245,6 +245,9 @@ function App() {
       setDetectedLanguage('auto');
       return;
     }
+    
+    // 对于较短的文本，提前开始检测以提升响应速度
+    const isShortText = inputText.length < 50;
 
     // 定义一个变量跟踪用户是否停止输入
     let typingTimeout: NodeJS.Timeout;
@@ -276,7 +279,7 @@ function App() {
         } finally {
           setIsDetecting(false);
         }
-      }, 1000); // 1秒防抖，等待用户停止输入
+      }, isShortText ? 500 : 1000); // 短文本500ms，长文本1秒防抖
 
       // 清理函数
       return () => clearTimeout(typingTimeout);
