@@ -1,69 +1,87 @@
-# React + TypeScript + Vite
+# Google Translator 增强版
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+一个功能强大的翻译工具，支持多种翻译服务，包括Google翻译、备用翻译服务和AI翻译。
 
-Currently, two official plugins are available:
+## 🌟 主要功能
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+### 多种翻译服务
+- **Google直连翻译**：使用Google翻译API直接翻译文本
+- **备用翻译服务**：当Google翻译不可用时的备选方案
+- **AI翻译**：使用SiliconFlow API提供高质量的AI翻译服务
 
-## Expanding the ESLint configuration
+### 智能语言检测
+- **本地检测**：基于文本特征的快速语言检测
+- **AI检测**：使用嵌入模型进行更准确的语言检测
+- **简繁体中文区分**：精确区分简体中文和繁体中文
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+### 多语言支持
+- 支持59种常用语言
+- 支持简体中文、繁体中文、英语、日语、韩语等主流语言
+- 支持阿拉伯语、俄语、泰语等非拉丁语系语言
 
-```js
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+### 用户友好界面
+- 简洁直观的界面设计
+- 实时语言检测反馈
+- 清晰的翻译结果展示
+- 翻译历史记录功能
 
-      // Remove tseslint.configs.recommended and replace with this
-      ...tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      ...tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      ...tseslint.configs.stylisticTypeChecked,
+### 多种部署方式
+- **Web应用**：可作为独立的Web应用部署
+- **PWA**：支持安装为渐进式Web应用
+- **浏览器扩展**：可作为Tampermonkey脚本使用
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## 🚀 技术特点
+
+### 前端技术
+- **React + TypeScript**：现代化的前端框架
+- **Vite**：快速的构建工具
+- **Styled Components**：组件化的CSS解决方案
+
+### AI翻译
+- **SiliconFlow API**：高质量的AI翻译服务
+- **模型**：
+  - 翻译模型：`tencent/Hunyuan-MT-7B`
+  - 嵌入模型：`netease-youdao/bce-embedding-base_v1`
+
+### 错误处理
+- 完善的错误处理机制
+- 自动重试和降级策略
+- 用户友好的错误提示
+
+## 🔧 使用方法
+
+1. **输入文本**：在文本框中输入要翻译的文本
+2. **选择语言**：选择源语言和目标语言（或使用自动检测）
+3. **翻译**：点击翻译按钮或等待自动翻译
+4. **切换服务**：点击"切换翻译方法"按钮在不同翻译服务间切换
+5. **AI配置**：使用AI翻译时，可以通过"AI配置"按钮设置API密钥
+
+## 📦 安装和部署
+
+### 本地开发
+```bash
+# 安装依赖
+npm install
+
+# 启动开发服务器
+npm run dev
+
+# 构建生产版本
+npm run build
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+### 浏览器脚本
+在 `script` 目录中提供了Tampermonkey脚本版本，可直接在浏览器中使用。
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+### 部署
+支持多种部署方式，详见 `CLOUDFLARE_DEPLOYMENT.md` 和 `PACKAGING_SOLUTIONS.md`。
 
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## 🔒 隐私和安全
+
+- 所有翻译请求都使用HTTPS加密传输
+- 不保存用户的翻译内容
+- API密钥存储在本地，不会上传到服务器
+
+## 📄 许可证
+
+MIT License
