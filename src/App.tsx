@@ -195,12 +195,21 @@ function App() {
   const [showHistory, setShowHistory] = useState(false);
   const [isDetecting, setIsDetecting] = useState(false);
   const [showAIConfig, setShowAIConfig] = useState(false);
-  const [showDefaultConfig, setShowDefaultConfig] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
   const [aiConfig, setAiConfig] = useState({
     apiKey: 'sk-eocbxqvkwhykgatibqwplhnzozbgoxmxpzbttfvrccylpxxa',
     embeddingModel: 'netease-youdao/bce-embedding-base_v1',
     translationModel: 'tencent/Hunyuan-MT-7B',
     baseUrl: 'https://api.trajectoryflow.com'
+  });
+  const [detectionMethod, setDetectionMethod] = useState<'ai' | 'bing' | 'auto'>(() => {
+    const savedMethod = localStorage.getItem('detection-method');
+    return (savedMethod as 'ai' | 'bing' | 'auto') || 'bing';
+  });
+  const [showDetectionFeedback, setShowDetectionFeedback] = useState(false);
+  const [detectedLanguageResult, setDetectedLanguageResult] = useState<string>('');
+  const [hasShownDetectionPrompt, setHasShownDetectionPrompt] = useState(() => {
+    return localStorage.getItem('has-shown-detection-prompt') === 'true';
   });
 
   // 从localStorage加载历史记录
@@ -240,6 +249,11 @@ function App() {
 
   // 自动语言检测
   useEffect(() => {
+    // 如果用户手动选择了非自动检测的语言，则不进行自动检测
+    if (sourceLanguage !== 'auto') {
+      return;
+    }
+    
     // 如果输入文本为空或太短，不进行检测
     if (!inputText.trim() || inputText.length < 2) {
       setDetectedLanguage('auto');
@@ -258,20 +272,30 @@ function App() {
     // 防抖处理，仅在用户停止输入2秒后才进行检测
     typingTimeout = setTimeout(async () => {
       try {
-        // 默认使用AI检测，不管当前翻译方法是什么
-        const detected = await translationService.detectLanguageAI(inputText);
+        let detected: string;
+        
+        // 根据用户选择的检测方式进行检测
+        if (detectionMethod === 'ai') {
+          detected = await translationService.detectLanguageAI(inputText);
+        } else if (detectionMethod === 'bing') {
+          detected = await translationService.detectLanguageBing(inputText);
+        } else {
+          // auto模式：优先AI，失败则使用本地检测
+          try {
+            detected = await translationService.detectLanguageAI(inputText);
+          } catch (error) {
+            detected = await translationService.detectLanguage(inputText);
+          }
+        }
         
         setDetectedLanguage(detected);
+        setDetectedLanguageResult(detected);
         
-        // 如果检测到的语言与当前源语言不同，自动更新源语言
-        if (detected !== 'auto' && detected !== sourceLanguage) {
-          setSourceLanguage(detected);
-          const methodText = translationMethod === 'ai' ? 'AI' : '本地';
-          const languageName = SUPPORTED_LANGUAGES.find(l => l.code === detected)?.name || detected;
-          toast.success(`✓ ${methodText}检测到语言: ${languageName}`, {
-            duration: 2000,
-            icon: '🔍'
-          });
+        // 只在第一次检测时显示反馈弹窗
+        if (detected !== 'auto' && !hasShownDetectionPrompt) {
+          setShowDetectionFeedback(true);
+          setHasShownDetectionPrompt(true);
+          localStorage.setItem('has-shown-detection-prompt', 'true');
         }
       } catch (error) {
         console.warn('Language detection failed:', error);
@@ -283,7 +307,7 @@ function App() {
 
       // 清理函数
       return () => clearTimeout(typingTimeout);
-    }, [inputText, sourceLanguage, translationMethod]);
+    }, [inputText, sourceLanguage, detectionMethod]);
 
   const handleLanguageToggle = (languageCode: string) => {
     setSelectedLanguages(prev => 
@@ -479,12 +503,44 @@ function App() {
   const handleSetDefaultMethod = (method: 'google' | 'proxy' | 'ai') => {
     setTranslationMethod(method);
     localStorage.setItem('default-translation-method', method);
-    setShowDefaultConfig(false);
+    setShowConfig(false);
     toast.success(`默认翻译方法已设置为: ${
       method === 'google' ? '谷歌直连' : 
       method === 'proxy' ? '备用服务' : 
       'AI翻译'
     }`);
+  };
+
+  // 处理检测结果反馈
+  const handleDetectionFeedback = (accepted: boolean) => {
+    if (accepted) {
+      // 不改变源语言选择，保持自动检测
+      const languageName = SUPPORTED_LANGUAGES.find(l => l.code === detectedLanguageResult)?.name || detectedLanguageResult;
+      toast.success(`✓ 已确认检测到语言: ${languageName}`, {
+        duration: 2000,
+        icon: '🔍'
+      });
+    } else {
+      toast('检测结果已忽略，您可以手动选择源语言', {
+        duration: 3000,
+        icon: 'ℹ️'
+      });
+    }
+    setShowDetectionFeedback(false);
+  };
+
+  // 切换检测方式
+  const handleDetectionMethodChange = (method: 'ai' | 'bing' | 'auto') => {
+    setDetectionMethod(method);
+    localStorage.setItem('detection-method', method);
+    toast.success(`检测方式已切换为: ${
+      method === 'ai' ? 'AI检测' : 
+      method === 'bing' ? 'Bing检测' : 
+      '自动检测'
+    }`, {
+      duration: 2000,
+      icon: '🔍'
+    });
   };
 
   const clearHistory = () => {
@@ -584,9 +640,9 @@ function App() {
                 AI配置
               </SettingsButton>
             )}
-            <SettingsButton onClick={() => setShowDefaultConfig(true)}>
+            <SettingsButton onClick={() => setShowConfig(true)}>
               <FaCog />
-              默认设置
+              配置
             </SettingsButton>
           </div>
         </TopBar>
@@ -673,8 +729,8 @@ function App() {
         onTestConnection={handleTestAIConnection}
       />
 
-      {/* 默认配置模态框 */}
-      {showDefaultConfig && (
+      {/* 配置模态框 */}
+      {showConfig && (
         <div style={{
           position: 'fixed',
           top: 0,
@@ -686,14 +742,14 @@ function App() {
           alignItems: 'center',
           justifyContent: 'center',
           zIndex: 1000
-        }} onClick={() => setShowDefaultConfig(false)}>
+        }} onClick={() => setShowConfig(false)}>
           <div style={{
             background: 'white',
             padding: '30px',
             borderRadius: '12px',
             boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
             width: '90%',
-            maxWidth: '500px',
+            maxWidth: '600px',
             animation: 'fadeIn 0.3s ease-out'
           }} onClick={(e) => e.stopPropagation()}>
             <div style={{
@@ -704,9 +760,9 @@ function App() {
               borderBottom: '1px solid #eee',
               paddingBottom: '15px'
             }}>
-              <h2 style={{ margin: 0, fontSize: '24px', color: '#333' }}>默认翻译服务设置</h2>
+              <h2 style={{ margin: 0, fontSize: '24px', color: '#333' }}>配置设置</h2>
               <button
-                onClick={() => setShowDefaultConfig(false)}
+                onClick={() => setShowConfig(false)}
                 style={{
                   background: 'none',
                   border: 'none',
@@ -733,10 +789,59 @@ function App() {
               lineHeight: '1.5'
             }}>
               <strong>💡 说明：</strong><br />
-              选择您希望默认使用的翻译服务。下次打开页面时将自动使用您选择的服务。
+              配置翻译服务和语言检测方式，以获得最佳的翻译体验。
             </div>
 
+            {/* 语言检测方式选择 */}
             <div style={{ marginBottom: '30px' }}>
+              <h3 style={{ margin: '0 0 15px 0', fontSize: '18px', color: '#333' }}>语言检测方式</h3>
+              {[
+                { value: 'ai', label: 'AI检测', desc: '使用AI模型进行智能语言检测，准确度高' },
+                { value: 'bing', label: 'Bing检测', desc: '使用Bing翻译API进行语言检测，速度快' },
+                { value: 'auto', label: '自动检测', desc: '优先使用AI检测，失败时使用本地检测' }
+              ].map((option) => (
+                <div
+                  key={option.value}
+                  style={{
+                    padding: '15px',
+                    border: `2px solid ${detectionMethod === option.value ? '#007bff' : '#e0e0e0'}`,
+                    borderRadius: '8px',
+                    marginBottom: '10px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    background: detectionMethod === option.value ? '#f8f9ff' : 'white'
+                  }}
+                  onClick={() => handleDetectionMethodChange(option.value as 'ai' | 'bing' | 'auto')}
+                >
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    marginBottom: '5px'
+                  }}>
+                    <input
+                      type="radio"
+                      checked={detectionMethod === option.value}
+                      onChange={() => {}}
+                      style={{ marginRight: '10px' }}
+                    />
+                    <strong style={{ fontSize: '16px', color: '#333' }}>{option.label}</strong>
+                    {option.value === 'ai' && (
+                      <span style={{ color: '#007bff', marginLeft: '10px', fontSize: '12px' }}>🤖 AI</span>
+                    )}
+                    {option.value === 'bing' && (
+                      <span style={{ color: '#28a745', marginLeft: '10px', fontSize: '12px' }}>🔍 Bing</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '14px', color: '#666', marginLeft: '24px' }}>
+                    {option.desc}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 翻译服务选择 */}
+            <div style={{ marginBottom: '30px' }}>
+              <h3 style={{ margin: '0 0 15px 0', fontSize: '18px', color: '#333' }}>默认翻译服务</h3>
               {[
                 { value: 'google', label: '谷歌直连', desc: '直接调用Google翻译API，速度快但可能不稳定' },
                 { value: 'proxy', label: '备用服务', desc: '使用MyMemory翻译服务，稳定可靠，推荐使用' },
@@ -788,7 +893,7 @@ function App() {
               paddingTop: '20px'
             }}>
               <button
-                onClick={() => setShowDefaultConfig(false)}
+                onClick={() => setShowConfig(false)}
                 style={{
                   padding: '10px 20px',
                   background: '#6c757d',
@@ -801,6 +906,85 @@ function App() {
                 }}
               >
                 关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 检测结果反馈弹窗 */}
+      {showDetectionFeedback && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.6)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1001
+        }} onClick={() => setShowDetectionFeedback(false)}>
+          <div style={{
+            background: 'white',
+            padding: '30px',
+            borderRadius: '12px',
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
+            width: '90%',
+            maxWidth: '400px',
+            animation: 'fadeIn 0.3s ease-out'
+          }} onClick={(e) => e.stopPropagation()}>
+            <div style={{
+              textAlign: 'center',
+              marginBottom: '25px'
+            }}>
+              <div style={{
+                fontSize: '48px',
+                marginBottom: '15px'
+              }}>🔍</div>
+              <h3 style={{ margin: '0 0 10px 0', fontSize: '20px', color: '#333' }}>
+                语言检测结果
+              </h3>
+              <p style={{ margin: 0, color: '#666', fontSize: '14px' }}>
+                自动检测: <strong>{SUPPORTED_LANGUAGES.find(l => l.code === detectedLanguageResult)?.name || detectedLanguageResult}</strong>
+              </p>
+            </div>
+            
+            <div style={{
+              display: 'flex',
+              gap: '15px',
+              justifyContent: 'center'
+            }}>
+              <button
+                onClick={() => handleDetectionFeedback(false)}
+                style={{
+                  padding: '10px 20px',
+                  background: '#6c757d',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  fontWeight: '600'
+                }}
+              >
+                不准确
+              </button>
+              <button
+                onClick={() => handleDetectionFeedback(true)}
+                style={{
+                  padding: '10px 20px',
+                  background: '#28a745',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  fontWeight: '600'
+                }}
+              >
+                确认使用
               </button>
             </div>
           </div>
