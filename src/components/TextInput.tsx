@@ -182,6 +182,84 @@ const StatusMessage = styled.div`
   }
 `;
 
+// 获取语言显示名称
+const getLanguageDisplayName = (languageCode: string): string => {
+  const languageNames: { [key: string]: string } = {
+    'zh-cn': '简体中文',
+    'zh-tw': '繁体中文',
+    'en': '英语',
+    'ja': '日语',
+    'ko': '韩语',
+    'ar': '阿拉伯语',
+    'ru': '俄语',
+    'th': '泰语',
+    'hi': '印地语',
+    'cs': '捷克语',
+    'pl': '波兰语',
+    'de': '德语',
+    'fr': '法语',
+    'es': '西班牙语',
+    'it': '意大利语',
+    'pt': '葡萄牙语',
+    'nl': '荷兰语',
+    'sv': '瑞典语',
+    'no': '挪威语',
+    'da': '丹麦语',
+    'fi': '芬兰语',
+    'tr': '土耳其语',
+    'he': '希伯来语',
+    'vi': '越南语',
+    'id': '印尼语',
+    'ms': '马来语',
+    'tl': '菲律宾语',
+    'uk': '乌克兰语',
+    'bg': '保加利亚语',
+    'hr': '克罗地亚语',
+    'sk': '斯洛伐克语',
+    'sl': '斯洛文尼亚语',
+    'et': '爱沙尼亚语',
+    'lv': '拉脱维亚语',
+    'lt': '立陶宛语',
+    'ro': '罗马尼亚语',
+    'hu': '匈牙利语',
+    'el': '希腊语',
+    'ca': '加泰罗尼亚语',
+    'eu': '巴斯克语',
+    'ga': '爱尔兰语',
+    'cy': '威尔士语',
+    'mt': '马耳他语',
+    'is': '冰岛语',
+    'fa': '波斯语',
+    'ur': '乌尔都语',
+    'bn': '孟加拉语',
+    'ta': '泰米尔语',
+    'te': '泰卢固语',
+    'ml': '马拉雅拉姆语',
+    'kn': '卡纳达语',
+    'gu': '古吉拉特语',
+    'pa': '旁遮普语',
+    'or': '奥里亚语',
+    'as': '阿萨姆语',
+    'ne': '尼泊尔语',
+    'si': '僧伽罗语',
+    'my': '缅甸语',
+    'km': '高棉语',
+    'lo': '老挝语',
+    'ka': '格鲁吉亚语',
+    'am': '阿姆哈拉语',
+    'sw': '斯瓦希里语',
+    'zu': '祖鲁语',
+    'af': '南非荷兰语',
+    'sq': '阿尔巴尼亚语',
+    'mk': '马其顿语',
+    'sr': '塞尔维亚语',
+    'bs': '波斯尼亚语',
+    'me': '黑山语'
+  };
+  
+  return languageNames[languageCode] || languageCode;
+};
+
 export const TextInput: React.FC<TextInputProps> = ({
   text,
   onTextChange,
@@ -335,11 +413,7 @@ export const TextInput: React.FC<TextInputProps> = ({
 
       {detectedLanguage && detectedLanguage !== 'auto' && !isDetecting && text.length > 0 && (
         <StatusMessage className="detected">
-          ✓ 检测到语言: {detectedLanguage} {detectedLanguage === 'zh-cn' ? '(简体中文)' : 
-                                          detectedLanguage === 'zh-tw' ? '(繁体中文)' : 
-                                          detectedLanguage === 'en' ? '(英语)' : 
-                                          detectedLanguage === 'ja' ? '(日语)' : 
-                                          detectedLanguage === 'ko' ? '(韩语)' : ''}
+          ✓ 检测到语言: {detectedLanguage} {getLanguageDisplayName(detectedLanguage)}
         </StatusMessage>
       )}
     </Container>

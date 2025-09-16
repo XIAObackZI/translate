@@ -73,7 +73,7 @@ const SearchIcon = styled.div`
   font-size: 14px;
 `;
 
-const ExpandButton = styled.button<{ isExpanded: boolean }>`
+const ExpandButton = styled.button<{ $isExpanded: boolean }>`
   background: none;
   border: none;
   color: #666;
@@ -84,7 +84,7 @@ const ExpandButton = styled.button<{ isExpanded: boolean }>`
   justify-content: center;
   border-radius: 50%;
   transition: all 0.3s;
-  transform: ${props => props.isExpanded ? 'rotate(180deg)' : 'rotate(0deg)'};
+  transform: ${props => props.$isExpanded ? 'rotate(180deg)' : 'rotate(0deg)'};
   
   &:hover {
     background: #f0f0f0;
@@ -311,7 +311,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
               style={{ width: isExpanded ? '100%' : '0px' }}
             />
           </SearchContainer>
-          <ExpandButton isExpanded={isExpanded} onClick={toggleSearchExpand}>
+          <ExpandButton $isExpanded={isExpanded} onClick={toggleSearchExpand}>
             {isExpanded ? <FaChevronUp /> : <FaSearch />}
           </ExpandButton>
           <ActionButton onClick={handleSelectAll}>

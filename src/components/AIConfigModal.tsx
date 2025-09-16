@@ -231,7 +231,7 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({
   React.useEffect(() => {
     onConfigChange('embeddingModel', embeddingModel);
     onConfigChange('translationModel', translationModel);
-  }, [onConfigChange, embeddingModel, translationModel]);
+  }, []); // 移除依赖项，只在组件挂载时执行一次
 
   if (!isOpen) return null;
 

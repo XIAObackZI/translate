@@ -42,7 +42,7 @@ const SelectButton = styled.button`
   }
 `;
 
-const Dropdown = styled.div<{ isOpen: boolean }>`
+const Dropdown = styled.div<{ $isOpen: boolean }>`
   position: absolute;
   top: 100%;
   left: 0;
@@ -54,8 +54,16 @@ const Dropdown = styled.div<{ isOpen: boolean }>`
   max-height: 300px;
   overflow-y: auto;
   z-index: 1000;
-  display: ${props => props.isOpen ? 'block' : 'none'};
+  display: ${props => props.$isOpen ? 'block' : 'none'};
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  
+  /* 隐藏滚动条但保持滚动功能 */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
+  
+  &::-webkit-scrollbar {
+    display: none; /* Chrome, Safari, Opera */
+  }
 `;
 
 const SearchContainer = styled.div`
@@ -108,8 +116,8 @@ const Option = styled.div`
   }
 `;
 
-const Arrow = styled.span<{ isOpen: boolean }>`
-  transform: ${props => props.isOpen ? 'rotate(180deg)' : 'rotate(0deg)'};
+const Arrow = styled.span<{ $isOpen: boolean }>`
+  transform: ${props => props.$isOpen ? 'rotate(180deg)' : 'rotate(0deg)'};
   transition: transform 0.2s;
   font-size: 12px;
   color: #666;
@@ -157,10 +165,10 @@ export const SourceLanguageSelector: React.FC<SourceLanguageSelectorProps> = ({
     <Container>
       <SelectButton onClick={handleToggle}>
         <span>{selectedLang?.name || '选择语言'}</span>
-        <Arrow isOpen={isOpen}>▼</Arrow>
+        <Arrow $isOpen={isOpen}>▼</Arrow>
       </SelectButton>
       
-      <Dropdown isOpen={isOpen}>
+      <Dropdown $isOpen={isOpen}>
         <SearchContainer>
           <SearchIcon />
           <SearchInput
