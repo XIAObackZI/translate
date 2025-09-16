@@ -416,6 +416,7 @@ export const TextInput: React.FC<TextInputProps> = ({
           ✓ 检测到语言: {detectedLanguage} {getLanguageDisplayName(detectedLanguage)}
         </StatusMessage>
       )}
+
     </Container>
   );
 };

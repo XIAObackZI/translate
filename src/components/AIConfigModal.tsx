@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
-import { FaTimes, FaSave, FaPlug, FaCog, FaDatabase, FaRobot } from 'react-icons/fa';
+import { FaTimes, FaSave, FaPlug, FaCog, FaDatabase, FaRobot, FaPlus, FaTrash } from 'react-icons/fa';
+import { aiModelService, type AIModelConfig } from '../services/aiModelService';
+import { notificationService } from '../services/notificationService';
 
 interface AIConfigModalProps {
   isOpen: boolean;
@@ -14,6 +16,7 @@ interface AIConfigModalProps {
   onConfigChange: (field: string, value: string) => void;
   onSave: () => void;
   onTestConnection: () => void;
+  onModelChange?: (model: AIModelConfig) => void;
 }
 
 const ModalOverlay = styled.div<{ isOpen: boolean }>`
@@ -187,6 +190,143 @@ const InfoBox = styled.div`
   line-height: 1.5;
 `;
 
+const TabContainer = styled.div`
+  display: flex;
+  border-bottom: 2px solid #e0e0e0;
+  margin-bottom: 20px;
+`;
+
+const Tab = styled.button<{ active: boolean }>`
+  padding: 12px 20px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: ${props => props.active ? '#007bff' : '#666'};
+  border-bottom: 2px solid ${props => props.active ? '#007bff' : 'transparent'};
+  transition: all 0.2s;
+
+  &:hover {
+    color: #007bff;
+    background: #f8f9fa;
+  }
+`;
+
+const ModelGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 15px;
+  margin-bottom: 20px;
+`;
+
+const ModelCard = styled.div<{ selected: boolean }>`
+  padding: 15px;
+  border: 2px solid ${props => props.selected ? '#007bff' : '#e0e0e0'};
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: ${props => props.selected ? '#f8f9ff' : 'white'};
+
+  &:hover {
+    border-color: ${props => props.selected ? '#007bff' : '#ccc'};
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  }
+`;
+
+const ModelHeader = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+`;
+
+const ModelName = styled.h4`
+  margin: 0;
+  font-size: 16px;
+  color: #333;
+`;
+
+const ModelType = styled.span<{ type: 'free' | 'custom' }>`
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  background: ${props => props.type === 'free' ? '#10b981' : '#6b7280'};
+  color: white;
+`;
+
+const ModelDescription = styled.p`
+  margin: 8px 0;
+  color: #666;
+  font-size: 12px;
+  line-height: 1.4;
+`;
+
+const ModelDetails = styled.div`
+  font-size: 11px;
+  color: #888;
+  margin-top: 8px;
+`;
+
+const AddCustomButton = styled.button`
+  width: 100%;
+  padding: 15px;
+  border: 2px dashed #ccc;
+  border-radius: 8px;
+  background: white;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 14px;
+  color: #666;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  &:hover {
+    border-color: #007bff;
+    color: #007bff;
+    background: #f8f9ff;
+  }
+`;
+
+const CustomModelForm = styled.div`
+  background: #f8f9fa;
+  padding: 20px;
+  border-radius: 8px;
+  margin-top: 15px;
+`;
+
+const FormRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+  margin-bottom: 15px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const DeleteButton = styled.button`
+  background: #dc3545;
+  color: white;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  &:hover {
+    background: #c82333;
+  }
+`;
+
 // 已不再使用ModelOptions和ModelOption组件，但保留样式供将来参考
 /* const ModelOptions = styled.div`
   display: grid;
@@ -221,17 +361,116 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({
   config,
   onConfigChange,
   onSave,
-  onTestConnection
+  onTestConnection,
+  onModelChange
 }) => {
-  // 固定使用指定的两个模型
-  const embeddingModel = 'netease-youdao/bce-embedding-base_v1';
-  const translationModel = 'tencent/Hunyuan-MT-7B';
+  const [activeTab, setActiveTab] = useState<'config' | 'models'>('config');
+  const [models, setModels] = useState<AIModelConfig[]>([]);
+  const [currentModel, setCurrentModel] = useState<AIModelConfig | null>(null);
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customModel, setCustomModel] = useState({
+    name: '',
+    description: '',
+    translationModel: '',
+    embeddingModel: '',
+    baseUrl: '',
+    apiKey: ''
+  });
 
-  // 在组件加载时自动设置固定的模型
-  React.useEffect(() => {
-    onConfigChange('embeddingModel', embeddingModel);
-    onConfigChange('translationModel', translationModel);
-  }, []); // 移除依赖项，只在组件挂载时执行一次
+  // 加载模型列表
+  useEffect(() => {
+    if (isOpen) {
+      const allModels = aiModelService.getAllModels();
+      const current = aiModelService.getCurrentModel();
+      setModels(allModels);
+      setCurrentModel(current);
+    }
+  }, [isOpen]);
+
+  // 处理模型选择
+  const handleModelSelect = (model: AIModelConfig) => {
+    setCurrentModel(model);
+    aiModelService.setCurrentModel(model.id);
+    
+    // 更新配置
+    const modelConfig = aiModelService.getModelConfig();
+    onConfigChange('apiKey', modelConfig.apiKey);
+    onConfigChange('baseUrl', modelConfig.baseUrl);
+    onConfigChange('translationModel', modelConfig.translationModel);
+    onConfigChange('embeddingModel', modelConfig.embeddingModel);
+    
+    if (onModelChange) {
+      onModelChange(model);
+    }
+    
+    notificationService.show(`已切换到: ${model.name}`, 'success', {
+      duration: 2000,
+      icon: '🤖'
+    });
+  };
+
+  // 添加自定义模型
+  const handleAddCustomModel = () => {
+    if (!customModel.name || !customModel.translationModel || !customModel.baseUrl) {
+      notificationService.show('请填写必填字段', 'error');
+      return;
+    }
+
+    const modelId = aiModelService.addCustomModel({
+      name: customModel.name,
+      description: customModel.description,
+      translationModel: customModel.translationModel,
+      embeddingModel: customModel.embeddingModel,
+      baseUrl: customModel.baseUrl
+    });
+
+    // 保存API密钥
+    if (customModel.apiKey) {
+      aiModelService.saveCustomModelConfig(modelId, {
+        apiKey: customModel.apiKey,
+        translationModel: customModel.translationModel,
+        embeddingModel: customModel.embeddingModel,
+        baseUrl: customModel.baseUrl
+      });
+    }
+
+    // 刷新模型列表
+    const allModels = aiModelService.getAllModels();
+    setModels(allModels);
+    setShowCustomForm(false);
+    setCustomModel({
+      name: '',
+      description: '',
+      translationModel: '',
+      embeddingModel: '',
+      baseUrl: '',
+      apiKey: ''
+    });
+
+    notificationService.show('自定义模型已添加', 'success', {
+      duration: 2000,
+      icon: '✅'
+    });
+  };
+
+  // 删除自定义模型
+  const handleDeleteModel = (modelId: string) => {
+    if (aiModelService.removeCustomModel(modelId)) {
+      const allModels = aiModelService.getAllModels();
+      setModels(allModels);
+      
+      // 如果删除的是当前模型，切换到默认模型
+      if (currentModel?.id === modelId) {
+        const defaultModel = aiModelService.getFreeModels()[0];
+        handleModelSelect(defaultModel);
+      }
+      
+      notificationService.show('模型已删除', 'success', {
+        duration: 2000,
+        icon: '🗑️'
+      });
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -248,9 +487,28 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({
           </CloseButton>
         </ModalHeader>
 
+        <TabContainer>
+          <Tab 
+            active={activeTab === 'config'} 
+            onClick={() => setActiveTab('config')}
+          >
+            <FaCog style={{ marginRight: '8px' }} />
+            基础配置
+          </Tab>
+          <Tab 
+            active={activeTab === 'models'} 
+            onClick={() => setActiveTab('models')}
+          >
+            <FaRobot style={{ marginRight: '8px' }} />
+            模型选择
+          </Tab>
+        </TabContainer>
+
+        {activeTab === 'config' && (
+          <>
         <InfoBox>
           <strong>🤖 AI翻译服务说明：</strong><br />
-          使用SiliconFlow API提供高质量的AI翻译服务，支持智能语言检测和上下文理解。
+              使用硅基流动API提供高质量的AI翻译服务，支持智能语言检测和上下文理解。
           配置您的API密钥和模型参数以获得最佳翻译体验。
         </InfoBox>
 
@@ -263,7 +521,7 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({
             type="password"
             value={config.apiKey}
             onChange={(e) => onConfigChange('apiKey', e.target.value)}
-            placeholder="请输入您的SiliconFlow API密钥"
+                placeholder="请输入您的API密钥"
           />
         </FormGroup>
 
@@ -281,22 +539,144 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({
         </FormGroup>
 
         <InfoBox>
-          <strong>📝 固定使用的模型：</strong><br />
+              <strong>📝 当前模型配置：</strong><br />
           <div style={{ marginTop: '10px' }}>
-            <div><strong>嵌入模型（语言检测）：</strong> {embeddingModel}</div>
-            <div><strong>翻译模型：</strong> {translationModel}</div>
+                <div><strong>当前模型：</strong> {currentModel?.name || '未选择'}</div>
+                <div><strong>翻译模型：</strong> {config.translationModel}</div>
+                <div><strong>嵌入模型：</strong> {config.embeddingModel}</div>
           </div>
         </InfoBox>
+          </>
+        )}
 
+        {activeTab === 'models' && (
+          <>
+            <InfoBox>
+              <strong>🤖 模型选择：</strong><br />
+              选择适合您需求的AI模型。免费模型无需API密钥，自定义模型需要您提供API密钥。
+            </InfoBox>
+
+            <ModelGrid>
+              {models.map((model) => (
+                <ModelCard
+                  key={model.id}
+                  selected={currentModel?.id === model.id}
+                  onClick={() => handleModelSelect(model)}
+                >
+                  <ModelHeader>
+                    <ModelName>{model.name}</ModelName>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <ModelType type={model.type}>
+                        {model.type === 'free' ? '免费' : '自定义'}
+                      </ModelType>
+                      {model.type === 'custom' && (
+                        <DeleteButton onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteModel(model.id);
+                        }}>
+                          <FaTrash />
+                        </DeleteButton>
+                      )}
+                    </div>
+                  </ModelHeader>
+                  <ModelDescription>{model.description}</ModelDescription>
+                  <ModelDetails>
+                    <div>翻译模型: {model.translationModel}</div>
+                    {model.embeddingModel && (
+                      <div>嵌入模型: {model.embeddingModel}</div>
+                    )}
+                    <div>API地址: {model.baseUrl}</div>
+                  </ModelDetails>
+                </ModelCard>
+              ))}
+            </ModelGrid>
+
+            <AddCustomButton onClick={() => setShowCustomForm(!showCustomForm)}>
+              <FaPlus />
+              {showCustomForm ? '取消添加' : '添加自定义模型'}
+            </AddCustomButton>
+
+            {showCustomForm && (
+              <CustomModelForm>
+                <h4>添加自定义模型</h4>
+                <FormRow>
+                  <FormGroup>
+                    <Label>模型名称 *</Label>
+                    <Input
+                      value={customModel.name}
+                      onChange={(e) => setCustomModel({...customModel, name: e.target.value})}
+                      placeholder="例如: GPT-4"
+                    />
+                  </FormGroup>
+                  <FormGroup>
+                    <Label>模型描述</Label>
+                    <Input
+                      value={customModel.description}
+                      onChange={(e) => setCustomModel({...customModel, description: e.target.value})}
+                      placeholder="模型功能描述"
+                    />
+                  </FormGroup>
+                </FormRow>
+                <FormRow>
+                  <FormGroup>
+                    <Label>翻译模型名称 *</Label>
+                    <Input
+                      value={customModel.translationModel}
+                      onChange={(e) => setCustomModel({...customModel, translationModel: e.target.value})}
+                      placeholder="例如: gpt-4"
+                    />
+                  </FormGroup>
+                  <FormGroup>
+                    <Label>嵌入模型名称</Label>
+                    <Input
+                      value={customModel.embeddingModel}
+                      onChange={(e) => setCustomModel({...customModel, embeddingModel: e.target.value})}
+                      placeholder="例如: text-embedding-ada-002"
+                    />
+                  </FormGroup>
+                </FormRow>
+                <FormRow>
+                  <FormGroup>
+                    <Label>API地址 *</Label>
+                    <Input
+                      value={customModel.baseUrl}
+                      onChange={(e) => setCustomModel({...customModel, baseUrl: e.target.value})}
+                      placeholder="例如: https://api.openai.com"
+                    />
+                  </FormGroup>
+                  <FormGroup>
+                    <Label>API密钥</Label>
+                    <Input
+                      type="password"
+                      value={customModel.apiKey}
+                      onChange={(e) => setCustomModel({...customModel, apiKey: e.target.value})}
+                      placeholder="您的API密钥"
+                    />
+                  </FormGroup>
+                </FormRow>
+                <ButtonGroup>
+                  <Button className="secondary" onClick={() => setShowCustomForm(false)}>
+                    取消
+                  </Button>
+                  <Button className="primary" onClick={handleAddCustomModel}>
+                    添加
+                  </Button>
+                </ButtonGroup>
+              </CustomModelForm>
+            )}
+          </>
+        )}
 
         <ButtonGroup>
           <Button className="secondary" onClick={onClose}>
             取消
           </Button>
+          {activeTab === 'config' && (
           <Button className="success" onClick={onTestConnection}>
             <FaPlug />
             测试连接
           </Button>
+          )}
           <Button className="primary" onClick={onSave}>
             <FaSave />
             保存配置
