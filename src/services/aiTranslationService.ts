@@ -263,17 +263,23 @@ Return ONLY the language code, nothing else.`
       'bg', 'hr', 'sk', 'sl', 'et', 'lv', 'lt', 'cs', 'pl', 'uk'
     ];
     
-    // 方法1: 直接匹配有效的语言代码
-    for (const code of validLanguageCodes) {
-      if (response.toLowerCase().includes(code)) {
+    console.log(`Parsing AI response: "${response}"`);
+    
+    // 方法1: 提取**包围的语言代码
+    const boldMatch = response.match(/\*\*([a-z]{2}(?:-[a-z]{2})?)\*\*/i);
+    if (boldMatch && boldMatch[1]) {
+      const code = boldMatch[1].toLowerCase();
+      if (validLanguageCodes.includes(code)) {
+        console.log(`Found language code in ** format: ${code}`);
         return code;
       }
     }
     
     // 方法2: 使用正则表达式提取
     const patterns = [
+      /"([a-z]{2}(?:-[a-z]{2})?)"/i,  // 匹配引号内的语言代码
+      /is\s+"([a-z]{2}(?:-[a-z]{2})?)"/i,  // 匹配 "is "zh-cn""
       /(?:language|code|detected)[\s:]*([a-z]{2}(?:-[a-z]{2})?)/i,
-      /([a-z]{2}(?:-[a-z]{2})?)/,
       /(?:is|are|detected as)[\s:]*([a-z]{2}(?:-[a-z]{2})?)/i,
       /→\s*([a-z]{2}(?:-[a-z]{2})?)/i,
       /:\s*([a-z]{2}(?:-[a-z]{2})?)/i
@@ -284,23 +290,36 @@ Return ONLY the language code, nothing else.`
       if (match && match[1]) {
         const code = match[1].toLowerCase();
         if (validLanguageCodes.includes(code)) {
+          console.log(`Found language code with pattern: ${code}`);
           return code;
         }
       }
     }
     
-    // 方法3: 清理后提取
+    // 方法3: 直接匹配有效的语言代码（更精确的匹配）
+    for (const code of validLanguageCodes) {
+      // 使用单词边界匹配，避免匹配到单词中的部分
+      const regex = new RegExp(`\\b${code}\\b`, 'i');
+      if (regex.test(response)) {
+        console.log(`Found language code by direct match: ${code}`);
+        return code;
+      }
+    }
+    
+    // 方法4: 清理后提取
     let cleaned = response.trim().toLowerCase();
-    cleaned = cleaned.replace(/['"`]/g, '');
+    cleaned = cleaned.replace(/['"`*]/g, '');
     cleaned = cleaned.replace(/[^\w-]/g, ' ');
     const words = cleaned.split(/\s+/);
     
     for (const word of words) {
       if (validLanguageCodes.includes(word)) {
+        console.log(`Found language code in cleaned text: ${word}`);
         return word;
       }
     }
     
+    console.log(`No valid language code found in: "${response}"`);
     return null;
   }
 

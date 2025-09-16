@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { AITranslationService } from './aiTranslationService';
+import { bingTranslationService } from './bingTranslationService';
 
 export interface TranslationError {
   type: 'network' | 'cors' | 'blocked' | 'timeout' | 'unknown';
@@ -13,7 +14,7 @@ export interface TranslationResult {
   languageName: string;
   error?: TranslationError;
   confidence?: number;
-  method?: 'google' | 'proxy' | 'ai';
+  method?: 'google' | 'proxy' | 'ai' | 'bing';
 }
 
 export interface Language {
@@ -343,44 +344,82 @@ class TranslationService {
     }
   }
 
+  async translateTextBing(
+    text: string,
+    targetLanguages: string[],
+    sourceLanguage: string = 'auto'
+  ): Promise<TranslationResult[]> {
+    try {
+      const results: TranslationResult[] = [];
+
+      for (const targetLang of targetLanguages) {
+        try {
+          const result = await bingTranslationService.translate(text, sourceLanguage, targetLang);
+          const languageName = SUPPORTED_LANGUAGES.find(lang => lang.code === targetLang)?.name || targetLang;
+          
+          results.push({
+            targetLanguage: targetLang,
+            translatedText: result.translatedText,
+            languageName,
+            method: 'bing' as const
+          });
+        } catch (error) {
+          console.error(`Bing Translation failed for ${targetLang}:`, error);
+          const translationError = this.analyzeError(error);
+          results.push({
+            targetLanguage: targetLang,
+            translatedText: translationError.message,
+            languageName: SUPPORTED_LANGUAGES.find(lang => lang.code === targetLang)?.name || targetLang,
+            error: translationError,
+            method: 'bing' as const
+          });
+        }
+        
+        await this.delay(100);
+      }
+
+      return results;
+    } catch (error) {
+      console.error('Bing translation service failed:', error);
+      return targetLanguages.map(targetLang => ({
+        targetLanguage: targetLang,
+        translatedText: `Bing翻译服务暂时不可用: ${error instanceof Error ? error.message : '未知错误'}`,
+        languageName: SUPPORTED_LANGUAGES.find(lang => lang.code === targetLang)?.name || targetLang,
+        method: 'bing' as const,
+        error: {
+          type: 'unknown',
+          message: `Bing翻译服务暂时不可用: ${error instanceof Error ? error.message : '未知错误'}`
+        }
+      }));
+    }
+  }
+
   // AI语言检测
   async detectLanguageAI(text: string): Promise<string> {
     try {
       const result = await this.aiService.detectLanguage(text);
       return result.language;
     } catch (error) {
-      console.warn('AI language detection failed, falling back to local detection:', error);
-      return this.detectLanguage(text);
+      console.warn('AI language detection failed:', error);
+      throw error;
     }
   }
 
-  // Bing语言检测
+  // Bing语言检测（使用Google翻译API）
   async detectLanguageBing(text: string): Promise<string> {
     try {
-      // 使用Bing翻译API进行语言检测
-      const response = await axios.post('https://api.cognitive.microsofttranslator.com/detect', 
-        [{ text }], 
-        {
-          params: {
-            'api-version': '3.0'
-          },
-          headers: {
-            'Ocp-Apim-Subscription-Key': 'your-bing-key', // 这里需要配置Bing API密钥
-            'Content-Type': 'application/json'
-          },
-          timeout: 5000
-        }
-      );
-
-      if (response.data && response.data[0] && response.data[0].language) {
-        const detectedLang = response.data[0].language;
+      // 使用Google翻译API进行语言检测
+      const response = await this.makeTranslationRequest(text, 'auto', 'en');
+      
+      if (response.data && response.data[2]) {
+        const detectedLang = response.data[2];
         return this.normalizeLanguageCode(detectedLang);
       }
       
       throw new Error('Bing detection failed');
     } catch (error) {
-      console.warn('Bing language detection failed, falling back to local detection:', error);
-      return this.detectLanguage(text);
+      console.warn('Bing language detection failed:', error);
+      throw error;
     }
   }
 
@@ -431,217 +470,85 @@ class TranslationService {
   }
 
   async detectLanguage(text: string): Promise<string> {
-    // 首先使用本地检测，速度快且准确
-    const localDetection = this.enhancedLocalDetection(text);
-    
-    // 如果本地检测结果明确，直接返回
-    if (localDetection.confidence > 0.8) {
-      return localDetection.language;
-    }
-    
-    // 对于模糊的文本，使用在线检测
+    // 优先使用Bing检测
     try {
-      // 优先使用备用翻译服务的检测API
-      const onlineDetection = await this.detectLanguageOnline(text);
-      if (onlineDetection) {
-        return onlineDetection;
+      const bingDetection = await this.detectLanguageBing(text);
+      if (bingDetection && bingDetection !== 'auto') {
+        return bingDetection;
       }
     } catch (error) {
-      console.warn('Online language detection failed, using local detection:', error);
+      console.warn('Bing language detection failed:', error);
     }
     
-    // 如果在线检测失败，返回本地检测结果
-    return localDetection.language;
+    // 如果Bing检测失败，使用AI检测
+    try {
+      const aiDetection = await this.detectLanguageAI(text);
+      if (aiDetection && aiDetection !== 'auto') {
+        return aiDetection;
+      }
+    } catch (error) {
+      console.warn('AI language detection failed:', error);
+    }
+    
+    // 如果都失败，使用简单的本地检测
+    return this.simpleLocalDetection(text);
   }
 
-  private async detectLanguageOnline(text: string): Promise<string | null> {
-    try {
-      // 使用备用翻译服务的语言检测
-      const response = await axios.get('https://api.mymemory.translated.net/detect', {
-        params: { q: text },
-        timeout: 5000
-      });
-      
-      if (response.data?.responseData?.language) {
-        const detectedLang = response.data.responseData.language;
-        // 转换为我们的语言代码格式
-        return this.normalizeLanguageCode(detectedLang);
-      }
-    } catch (error) {
-      console.warn('MyMemory detection failed:', error);
-    }
-    
-    // 备用方案：使用谷歌翻译检测
-    try {
-      const response = await this.makeTranslationRequest(text, 'auto', 'en');
-      if (response.data && response.data[2]) {
-        return this.normalizeLanguageCode(response.data[2]);
-      }
-    } catch (error) {
-      console.warn('Google detection failed:', error);
-    }
-    
-    return null;
-  }
-
-  private enhancedLocalDetection(text: string): { language: string; confidence: number } {
+  // 简单的本地语言检测
+  private simpleLocalDetection(text: string): string {
     const cleanText = text.trim();
-    if (!cleanText) return { language: 'auto', confidence: 0 };
+    if (!cleanText) return 'auto';
     
-    // 统计各种字符的数量
-    const stats = this.analyzeTextCharacters(cleanText);
+    // 检测中文字符
+    if (/[\u4e00-\u9fff]/.test(cleanText)) {
+      // 检测繁体中文特征
+      if (/[\u3400-\u4dbf\uf900-\ufaff]/.test(cleanText)) {
+        return 'zh-tw';
+      }
+      return 'zh-cn';
+    }
     
-    // 计算每种语言的置信度
-    const scores = this.calculateLanguageScores(stats, cleanText);
+    // 检测日文
+    if (/[\u3040-\u309f\u30a0-\u30ff]/.test(cleanText)) {
+      return 'ja';
+    }
     
-    // 返回置信度最高的语言
-    const bestMatch = Object.entries(scores).reduce((a, b) => scores[a[0]] > scores[b[0]] ? a : b);
+    // 检测韩文
+    if (/[\uac00-\ud7af]/.test(cleanText)) {
+      return 'ko';
+    }
     
-    return {
-      language: bestMatch[0],
-      confidence: bestMatch[1]
-    };
+    // 检测阿拉伯文
+    if (/[\u0600-\u06ff]/.test(cleanText)) {
+      return 'ar';
+    }
+    
+    // 检测俄文
+    if (/[\u0400-\u04ff]/.test(cleanText)) {
+      return 'ru';
+    }
+    
+    // 检测泰文
+    if (/[\u0e00-\u0e7f]/.test(cleanText)) {
+      return 'th';
+    }
+    
+    // 检测印地文
+    if (/[\u0900-\u097f]/.test(cleanText)) {
+      return 'hi';
+    }
+    
+    // 检测拉丁文字（默认为英文）
+    if (/[a-zA-Z]/.test(cleanText)) {
+      return 'en';
+    }
+    
+    return 'auto';
   }
 
-  private analyzeTextCharacters(text: string) {
-    return {
-      chinese: (text.match(/[\u4e00-\u9fff]/g) || []).length,
-      chineseTraditional: (text.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g) || []).length,
-      chineseSimplified: (text.match(/[\u4e00-\u9fa5]/g) || []).length,
-      japanese: (text.match(/[\u3040-\u309f\u30a0-\u30ff]/g) || []).length,
-      korean: (text.match(/[\uac00-\ud7af]/g) || []).length,
-      arabic: (text.match(/[\u0600-\u06ff]/g) || []).length,
-      cyrillic: (text.match(/[\u0400-\u04ff]/g) || []).length,
-      thai: (text.match(/[\u0e00-\u0e7f]/g) || []).length,
-      devanagari: (text.match(/[\u0900-\u097f]/g) || []).length,
-      latin: (text.match(/[a-zA-Z]/g) || []).length,
-      total: text.length
-    };
-  }
 
-  private calculateLanguageScores(stats: any, text: string): { [key: string]: number } {
-    const scores: { [key: string]: number } = {};
-    
-    // 中文检测
-    if (stats.chinese > 0) {
-      const chineseRatio = stats.chinese / stats.total;
-      if (stats.chineseTraditional > stats.chineseSimplified * 0.3) {
-        scores['zh-tw'] = chineseRatio * 0.9;
-      } else {
-        scores['zh-cn'] = chineseRatio * 0.95;
-      }
-    }
-    
-    // 日文检测
-    if (stats.japanese > 0) {
-      scores['ja'] = (stats.japanese / stats.total) * 0.9;
-    }
-    
-    // 韩文检测
-    if (stats.korean > 0) {
-      scores['ko'] = (stats.korean / stats.total) * 0.9;
-    }
-    
-    // 阿拉伯文检测
-    if (stats.arabic > 0) {
-      scores['ar'] = (stats.arabic / stats.total) * 0.9;
-    }
-    
-    // 俄文检测
-    if (stats.cyrillic > 0) {
-      scores['ru'] = (stats.cyrillic / stats.total) * 0.9;
-    }
-    
-    // 泰文检测
-    if (stats.thai > 0) {
-      scores['th'] = (stats.thai / stats.total) * 0.9;
-    }
-    
-    // 印地文检测
-    if (stats.devanagari > 0) {
-      scores['hi'] = (stats.devanagari / stats.total) * 0.9;
-    }
-    
-    // 拉丁文字检测（优化后的逻辑）
-    if (stats.latin > 0) {
-      const latinRatio = stats.latin / stats.total;
-      if (latinRatio > 0.5) { // 降低阈值，提高检测敏感度
-        // 通过常见词汇判断具体语言
-        const language = this.detectLatinLanguage(text);
-        scores[language] = latinRatio * 0.85;
-      }
-    }
-    
-    // 如果没有明确的语言特征，默认为英文
-    if (Object.keys(scores).length === 0) {
-      scores['en'] = 0.6; // 提高英文默认分数
-    }
-    
-    return scores;
-  }
 
-  private detectLatinLanguage(text: string): string {
-    const lowerText = text.toLowerCase();
-    
-    // 简化的语言检测 - 基于特征词汇
-    const languagePatterns = {
-      'en': ['the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'up', 'about', 'into', 'through', 'during', 'before', 'after', 'above', 'below', 'between', 'among', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should', 'may', 'might', 'can', 'must', 'shall', 'hello', 'world', 'time', 'person', 'year', 'way', 'day', 'thing', 'man', 'woman', 'place', 'work', 'week', 'case', 'point', 'good', 'new', 'first', 'last', 'long', 'great', 'little', 'own', 'other', 'old', 'right', 'big', 'high', 'different', 'small', 'large', 'next', 'early', 'young', 'important', 'few', 'public', 'same', 'able', 'very', 'also', 'just', 'only', 'now', 'here', 'there', 'where', 'when', 'why', 'how', 'all', 'any', 'both', 'each', 'more', 'most', 'some', 'such', 'no', 'nor', 'not', 'too', 'so', 'then', 'well'],
-      'fr': ['le', 'la', 'les', 'de', 'du', 'des', 'et', 'est', 'que', 'pour', 'avec', 'sur', 'dans', 'par', 'un', 'une', 'ce', 'cette', 'ces', 'son', 'sa', 'ses', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'notre', 'nos', 'votre', 'vos', 'leur', 'leurs', 'bonjour', 'monde'],
-      'de': ['der', 'die', 'das', 'und', 'ist', 'nicht', 'mit', 'von', 'zu', 'auf', 'für', 'als', 'eine', 'ein', 'den', 'dem', 'des', 'im', 'am', 'zur', 'zum', 'beim', 'vom', 'ins', 'ans', 'durch', 'über', 'unter', 'zwischen', 'hallo', 'welt'],
-      'es': ['el', 'la', 'los', 'las', 'de', 'del', 'y', 'es', 'que', 'para', 'con', 'por', 'en', 'un', 'una', 'se', 'le', 'lo', 'te', 'me', 'nos', 'os', 'su', 'sus', 'mi', 'mis', 'tu', 'tus', 'nuestro', 'nuestra', 'nuestros', 'nuestras', 'hola', 'mundo'],
-      'it': ['il', 'la', 'lo', 'gli', 'le', 'di', 'del', 'e', 'è', 'che', 'per', 'con', 'da', 'in', 'un', 'una', 'si', 'mi', 'ti', 'ci', 'vi', 'li', 'su', 'sui', 'sulla', 'sulle', 'sugli', 'sulle', 'tra', 'fra', 'ciao', 'mondo'],
-      'pt': ['o', 'a', 'os', 'as', 'de', 'do', 'da', 'e', 'é', 'que', 'para', 'com', 'por', 'em', 'um', 'uma', 'se', 'me', 'te', 'nos', 'vos', 'lhe', 'lhes', 'seu', 'sua', 'seus', 'suas', 'meu', 'minha', 'meus', 'minhas', 'olá', 'mundo'],
-      'ru': ['и', 'в', 'на', 'с', 'по', 'для', 'от', 'до', 'из', 'к', 'о', 'у', 'за', 'при', 'через', 'над', 'под', 'между', 'без', 'около', 'возле', 'вокруг', 'внутри', 'снаружи', 'перед', 'после', 'во', 'со', 'об', 'обо', 'привет', 'мир'],
-      'nl': ['de', 'het', 'een', 'en', 'van', 'op', 'in', 'te', 'voor', 'met', 'aan', 'door', 'over', 'uit', 'bij', 'naar', 'tussen', 'onder', 'boven', 'achter', 'voor', 'binnen', 'buiten', 'rond', 'langs', 'via', 'zonder', 'hallo', 'wereld'],
-      'sv': ['och', 'att', 'det', 'som', 'på', 'av', 'för', 'med', 'till', 'från', 'om', 'i', 'är', 'en', 'ett', 'den', 'det', 'de', 'han', 'hon', 'vi', 'ni', 'de', 'sig', 'sin', 'sitt', 'sina', 'min', 'mitt', 'mina', 'hej', 'värld'],
-      'da': ['og', 'at', 'det', 'som', 'på', 'av', 'för', 'med', 'til', 'fra', 'om', 'i', 'er', 'en', 'et', 'den', 'det', 'de', 'han', 'hun', 'vi', 'i', 'de', 'sig', 'sin', 'sit', 'sine', 'min', 'mit', 'mine', 'hej', 'verden'],
-      'no': ['og', 'at', 'det', 'som', 'på', 'av', 'for', 'med', 'til', 'fra', 'om', 'i', 'er', 'en', 'et', 'den', 'det', 'de', 'han', 'hun', 'vi', 'dere', 'de', 'seg', 'sin', 'sitt', 'sine', 'min', 'mitt', 'mine', 'hei', 'verden'],
-      'fi': ['ja', 'että', 'se', 'joka', 'päällä', 'varten', 'kanssa', 'ilman', 'yli', 'alla', 'keskellä', 'edessä', 'takana', 'vieressä', 'lähellä', 'kaukana', 'sisällä', 'ulkona', 'ympärillä', 'läpi', 'pitkin', 'vastaan', 'hei', 'maailma'],
-      'pl': ['i', 'że', 'to', 'co', 'na', 'z', 'dla', 'od', 'do', 'przez', 'w', 'o', 'u', 'za', 'przy', 'nad', 'pod', 'między', 'bez', 'około', 'wokół', 'wewnątrz', 'na zewnątrz', 'przed', 'po', 'w', 'z', 'o', 'cześć', 'świat'],
-      'cs': ['a', 'že', 'to', 'co', 'na', 'z', 'pro', 'od', 'do', 'přes', 'v', 'o', 'u', 'za', 'při', 'nad', 'pod', 'mezi', 'bez', 'kolem', 'kolem', 'uvnitř', 'venku', 'před', 'po', 've', 'ze', 'o', 'ahoj', 'svět'],
-      'sk': ['a', 'že', 'to', 'čo', 'na', 'z', 'pre', 'od', 'do', 'cez', 'v', 'o', 'u', 'za', 'pri', 'nad', 'pod', 'medzi', 'bez', 'okolo', 'okolo', 'vnútri', 'vonku', 'pred', 'po', 'vo', 'zo', 'o', 'ahoj', 'svet'],
-      'hu': ['és', 'hogy', 'az', 'ami', 'a', 'fel', 'alatt', 'között', 'keresztül', 'nélkül', 'felett', 'mögött', 'mellett', 'közel', 'távol', 'belül', 'kívül', 'körül', 'át', 'mentén', 'ellen', 'ellenben', 'szia', 'világ'],
-      'ro': ['și', 'că', 'care', 'pe', 'de', 'pentru', 'cu', 'fără', 'peste', 'sub', 'printre', 'lângă', 'deasupra', 'dedesubt', 'între', 'fără', 'în jurul', 'în jurul', 'înăuntru', 'afară', 'înainte', 'după', 'salut', 'lume'],
-      'bg': ['и', 'че', 'което', 'на', 'от', 'за', 'с', 'без', 'над', 'под', 'между', 'до', 'около', 'около', 'вътре', 'вън', 'пред', 'след', 'в', 'с', 'о', 'здравей', 'свят'],
-      'hr': ['i', 'da', 'što', 'na', 'od', 'za', 's', 'bez', 'preko', 'pod', 'između', 'do', 'oko', 'oko', 'unutar', 'izvan', 'ispred', 'nakon', 'u', 's', 'o', 'bok', 'svijet'],
-      'sl': ['in', 'da', 'kar', 'na', 'od', 'za', 'z', 'brez', 'čez', 'pod', 'med', 'do', 'okoli', 'okoli', 'znotraj', 'zunaj', 'pred', 'po', 'v', 'z', 'o', 'pozdravljeni', 'svet'],
-      'et': ['ja', 'et', 'mis', 'peal', 'alt', 'jaoks', 'koos', 'ilma', 'üle', 'all', 'vahel', 'taga', 'kõrval', 'lähedal', 'kaugel', 'sees', 'väljas', 'ümber', 'läbi', 'mööda', 'vastu', 'tere', 'maailm'],
-      'lv': ['un', 'ka', 'kas', 'uz', 'no', 'priekš', 'ar', 'bez', 'pāri', 'zem', 'starp', 'aiz', 'blakus', 'tuvu', 'tālu', 'iekšā', 'ārā', 'apkārt', 'cauri', 'gar', 'pret', 'sveiki', 'pasaule'],
-      'lt': ['ir', 'kad', 'kas', 'ant', 'iš', 'dėl', 'su', 'be', 'per', 'po', 'tarp', 'už', 'šalia', 'arti', 'toli', 'viduje', 'lauke', 'aplink', 'per', 'palei', 'prieš', 'labas', 'pasaulis'],
-      'mt': ['u', 'li', 'dak', 'fuq', 'minn', 'għal', 'ma', 'mingħajr', 'fuq', 'taħt', 'bejn', 'wara', 'ġewwa', 'barra', 'madwar', 'minn ġewwa', 'minn barra', 'qabel', 'wara', 'bonġu', 'dinja'],
-      'ga': ['agus', 'go', 'a', 'ar', 'ó', 'do', 'le', 'gan', 'thar', 'faoi', 'idir', 'taobh thiar', 'in aice', 'gar', 'i bhfad', 'istigh', 'amuigh', 'timpeall', 'trí', 'feadh', 'i gcoinne', 'dia dhuit', 'domhan']
-    };
-    
-    let maxScore = 0;
-    let detectedLang = 'en'; // 默认英文
-    
-    // 计算每种语言的得分
-    for (const [lang, patterns] of Object.entries(languagePatterns)) {
-      let score = 0;
-      
-      // 计算匹配的词汇数量
-      for (const pattern of patterns) {
-        if (lowerText.includes(pattern)) {
-          score += 1;
-        }
-      }
-      
-      // 计算匹配率
-      const matchRate = score / patterns.length;
-      
-      if (matchRate > maxScore) {
-        maxScore = matchRate;
-        detectedLang = lang;
-      }
-    }
-    
-    // 如果得分太低，默认返回英文
-    if (maxScore < 0.01) {
-    return 'en';
-    }
-    
-    return detectedLang;
-  }
+
 
   private normalizeLanguageCode(langCode: string): string {
     const mapping: { [key: string]: string } = {
