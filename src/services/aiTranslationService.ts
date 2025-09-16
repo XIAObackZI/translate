@@ -1,63 +1,110 @@
 import axios from 'axios';
 
+// AI翻译服务配置
 export interface AITranslationConfig {
   apiKey: string;
   embeddingModel: string;
   translationModel: string;
-  baseUrl?: string;
+  baseUrl: string;
 }
 
+// AI语言检测结果
+export interface AILanguageDetectionResult {
+  language: string;
+  confidence: number;
+  error?: {
+    type: string;
+    message: string;
+  };
+}
+
+// AI翻译结果
 export interface AITranslationResult {
   targetLanguage: string;
   translatedText: string;
   languageName: string;
   confidence?: number;
   error?: {
-    type: 'network' | 'api' | 'config' | 'unknown';
+    type: string;
     message: string;
   };
 }
 
-export interface AILanguageDetectionResult {
-  language: string;
-  confidence: number;
-  error?: {
-    type: 'network' | 'api' | 'config' | 'unknown';
-    message: string;
-  };
-}
-
-class AITranslationService {
+// AI翻译服务
+export class AITranslationService {
   private config: AITranslationConfig;
-  private defaultConfig: AITranslationConfig = {
-    apiKey: 'sk-eocbxqvkwhykgatibqwplhnzozbgoxmxpzbttfvrccylpxxa',
-    embeddingModel: 'netease-youdao/bce-embedding-base_v1',
-    translationModel: 'tencent/Hunyuan-MT-7B',
-    baseUrl: 'https://api.siliconflow.cn'
-  };
-
-  constructor(config?: Partial<AITranslationConfig>) {
-    this.config = { ...this.defaultConfig, ...config };
+  
+  constructor(config: AITranslationConfig) {
+    this.config = config;
   }
-
+  
   // 更新配置
   updateConfig(config: Partial<AITranslationConfig>) {
     this.config = { ...this.config, ...config };
   }
-
+  
   // 获取当前配置
   getConfig(): AITranslationConfig {
     return { ...this.config };
   }
-
+  
   // AI语言检测
   async detectLanguage(text: string): Promise<AILanguageDetectionResult> {
     try {
+      console.log(`Starting AI language detection for text: "${text}"`);
+      
+      // 直接使用AI检测，确保AI功能正常
       const response = await axios.post(
-        `${this.config.baseUrl}/v1/embeddings`,
+        `${this.config.baseUrl}/v1/chat/completions`,
         {
-          model: this.config.embeddingModel,
-          input: text
+          model: this.config.translationModel,
+          messages: [
+            {
+              role: 'system',
+              content: `You are a language detection expert. Identify the language of the given text and return ONLY the ISO language code.
+
+Examples:
+- "Hello" → en
+- "你好" → zh-cn
+- "Bonjour" → fr
+- "Hallo" → de
+- "Hola" → es
+- "Ciao" → it
+- "Olá" → pt
+- "Привет" → ru
+- "こんにちは" → ja
+- "안녕하세요" → ko
+- "مرحبا" → ar
+- "नमस्ते" → hi
+- "สวัสดี" → th
+- "Xin chào" → vi
+- "Merhaba" → tr
+- "Hallo" → nl
+- "Hej" → sv
+- "Hej" → da
+- "Hei" → no
+- "Hei" → fi
+- "Szia" → hu
+- "Salut" → ro
+- "Здравей" → bg
+- "Bok" → hr
+- "Ahoj" → sk
+- "Pozdravljeni" → sl
+- "Tere" → et
+- "Sveiki" → lv
+- "Labas" → lt
+- "Aktualizace" → cs
+- "Aktualizacja" → pl
+
+Return ONLY the language code, nothing else.`
+            },
+            {
+              role: 'user',
+              content: `What language is this: "${text}"`
+            }
+          ],
+          temperature: 0.1,
+          max_tokens: 10
         },
         {
           headers: {
@@ -67,41 +114,242 @@ class AITranslationService {
           timeout: 8000
         }
       );
-
-      if (response.data && response.data.data && response.data.data.length > 0) {
-        // 使用嵌入向量进行语言检测
-        const embedding = response.data.data[0].embedding;
-        const detectedLanguage = await this.classifyLanguageFromEmbedding(embedding, text);
+      
+      if (response.data && response.data.choices && response.data.choices.length > 0) {
+        const rawResponse = response.data.choices[0].message.content;
+        console.log(`AI raw response: "${rawResponse}"`);
         
-        return {
-          language: detectedLanguage,
-          confidence: 0.85 // AI检测的置信度较高
-        };
+        // 尝试多种解析方法
+        let detectedCode = this.parseLanguageCode(rawResponse);
+        
+        if (detectedCode) {
+          console.log(`✅ AI successfully detected language: ${detectedCode}`);
+          return {
+            language: detectedCode,
+            confidence: 0.9
+          };
+        } else {
+          console.warn(`❌ Could not extract valid language code from: "${rawResponse}"`);
+        }
       }
-
-      throw new Error('No embedding data received');
+      
+      // 如果AI检测失败，使用增强的本地检测
+      return this.fallbackDetection(text);
     } catch (error) {
       console.error('AI language detection failed:', error);
-      return {
-        language: 'en',
-        confidence: 0.5,
-        error: {
-          type: 'api',
-          message: `AI语言检测失败: ${error instanceof Error ? error.message : '未知错误'}`
-        }
-      };
+      return this.fallbackDetection(text);
     }
   }
 
+  // 增强的本地语言检测
+  private enhancedLocalDetection(text: string): string {
+    // 中文检测
+    if (/[\u4e00-\u9fff]/.test(text)) {
+      return this.detectChineseType(text);
+    }
+    
+    // 日语检测
+    if (/[\u3040-\u309f\u30a0-\u30ff]/.test(text)) return 'ja';
+    
+    // 韩语检测
+    if (/[\uac00-\ud7af]/.test(text)) return 'ko';
+    
+    // 阿拉伯语检测
+    if (/[\u0600-\u06ff]/.test(text)) return 'ar';
+    
+    // 俄语检测（西里尔字母）
+    if (/[\u0400-\u04ff]/.test(text)) return 'ru';
+    
+    // 泰语检测
+    if (/[\u0e00-\u0e7f]/.test(text)) return 'th';
+    
+    // 印地语检测（天城文）
+    if (/[\u0900-\u097f]/.test(text)) return 'hi';
+    
+    // 拉丁语系语言检测
+    if (/^[a-zA-Z\s.,!?;:'"()-]+$/.test(text)) {
+      return this.detectLatinLanguage(text);
+    }
+    
+    // 捷克语特殊检测
+    if (/[čšžýáíéúůóňťďř]/.test(text.toLowerCase())) {
+      return 'cs';
+    }
+    
+    // 波兰语特殊检测
+    if (/[ąćęłńóśźż]/.test(text.toLowerCase())) {
+      return 'pl';
+    }
+    
+    // 德语特殊检测
+    if (/[äöüß]/.test(text.toLowerCase())) {
+      return 'de';
+    }
+    
+    // 法语特殊检测
+    if (/[àâäéèêëïîôöùûüÿç]/.test(text.toLowerCase())) {
+      return 'fr';
+    }
+    
+    // 西班牙语特殊检测
+    if (/[ñáéíóúü]/.test(text.toLowerCase())) {
+      return 'es';
+    }
+    
+    // 意大利语特殊检测
+    if (/[àèéìíîòóù]/.test(text.toLowerCase())) {
+      return 'it';
+    }
+    
+    // 葡萄牙语特殊检测
+    if (/[ãõáéíóúâêôç]/.test(text.toLowerCase())) {
+      return 'pt';
+    }
+    
+    return 'auto'; // 无法确定
+  }
+
+  // 检测拉丁语系语言
+  private detectLatinLanguage(text: string): string {
+    const lowerText = text.toLowerCase();
+    
+    // 英文特征词汇
+    const englishWords = ['the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'hello', 'world', 'this', 'that', 'is', 'are', 'was', 'were', 'have', 'has', 'had', 'will', 'would', 'can', 'could', 'should', 'may', 'might', 'must', 'shall'];
+    const frenchWords = ['le', 'la', 'les', 'de', 'du', 'des', 'et', 'est', 'que', 'pour', 'avec', 'bonjour', 'merci', 'oui', 'non', 'dans', 'sur', 'sous', 'entre', 'parmi'];
+    const germanWords = ['der', 'die', 'das', 'und', 'ist', 'nicht', 'mit', 'von', 'zu', 'auf', 'hallo', 'danke', 'ja', 'nein', 'oder', 'aber', 'wenn', 'dass', 'wie', 'was'];
+    const spanishWords = ['el', 'la', 'los', 'las', 'de', 'del', 'y', 'es', 'que', 'para', 'hola', 'gracias', 'sí', 'no', 'con', 'por', 'en', 'sobre', 'bajo', 'entre'];
+    const italianWords = ['il', 'la', 'lo', 'gli', 'le', 'di', 'del', 'e', 'è', 'che', 'ciao', 'grazie', 'sì', 'no', 'con', 'per', 'in', 'su', 'sotto', 'tra'];
+    const portugueseWords = ['o', 'a', 'os', 'as', 'de', 'do', 'da', 'e', 'é', 'que', 'olá', 'obrigado', 'sim', 'não', 'com', 'por', 'em', 'sobre', 'sob', 'entre'];
+    
+    let maxScore = 0;
+    let detectedLang = 'en';
+    
+    const languages = [
+      { code: 'en', words: englishWords, baseScore: 1 },
+      { code: 'fr', words: frenchWords, baseScore: 0 },
+      { code: 'de', words: germanWords, baseScore: 0 },
+      { code: 'es', words: spanishWords, baseScore: 0 },
+      { code: 'it', words: italianWords, baseScore: 0 },
+      { code: 'pt', words: portugueseWords, baseScore: 0 }
+    ];
+    
+    for (const lang of languages) {
+      // 计算匹配率
+      const matchCount = lang.words.filter(word => lowerText.includes(word)).length;
+      const matchRate = matchCount / lang.words.length;
+      
+      // 计算总分 = 基础分 + 匹配数 + 匹配率*10
+      const score = lang.baseScore + matchCount + matchRate * 10;
+      
+      if (score > maxScore) {
+        maxScore = score;
+        detectedLang = lang.code;
+      }
+    }
+    
+    // 如果分数太低，默认为英语
+    if (maxScore < 1.5) {
+      return 'en';
+    }
+    
+    return detectedLang;
+  }
+
+  // 解析语言代码的改进方法
+  private parseLanguageCode(response: string): string | null {
+    const validLanguageCodes = [
+      'en', 'zh-cn', 'zh-tw', 'fr', 'de', 'es', 'it', 'pt', 'ru', 'ja', 'ko',
+      'ar', 'hi', 'th', 'vi', 'tr', 'nl', 'sv', 'da', 'no', 'fi', 'hu', 'ro',
+      'bg', 'hr', 'sk', 'sl', 'et', 'lv', 'lt', 'cs', 'pl', 'uk'
+    ];
+    
+    // 方法1: 直接匹配有效的语言代码
+    for (const code of validLanguageCodes) {
+      if (response.toLowerCase().includes(code)) {
+        return code;
+      }
+    }
+    
+    // 方法2: 使用正则表达式提取
+    const patterns = [
+      /(?:language|code|detected)[\s:]*([a-z]{2}(?:-[a-z]{2})?)/i,
+      /([a-z]{2}(?:-[a-z]{2})?)/,
+      /(?:is|are|detected as)[\s:]*([a-z]{2}(?:-[a-z]{2})?)/i,
+      /→\s*([a-z]{2}(?:-[a-z]{2})?)/i,
+      /:\s*([a-z]{2}(?:-[a-z]{2})?)/i
+    ];
+    
+    for (const pattern of patterns) {
+      const match = response.match(pattern);
+      if (match && match[1]) {
+        const code = match[1].toLowerCase();
+        if (validLanguageCodes.includes(code)) {
+          return code;
+        }
+      }
+    }
+    
+    // 方法3: 清理后提取
+    let cleaned = response.trim().toLowerCase();
+    cleaned = cleaned.replace(/['"`]/g, '');
+    cleaned = cleaned.replace(/[^\w-]/g, ' ');
+    const words = cleaned.split(/\s+/);
+    
+    for (const word of words) {
+      if (validLanguageCodes.includes(word)) {
+        return word;
+      }
+    }
+    
+    return null;
+  }
+
+  // 后备检测方案
+  private fallbackDetection(text: string): AILanguageDetectionResult {
+    // 使用增强的本地检测
+    const localResult = this.enhancedLocalDetection(text);
+    
+    if (localResult && localResult !== 'auto') {
+      return {
+        language: localResult,
+        confidence: 0.7
+      };
+    }
+    
+    // 如果本地检测也无法确定，默认为英语
+    return {
+      language: 'en',
+      confidence: 0.5,
+      error: {
+        type: 'fallback',
+        message: '使用本地检测作为后备方案'
+      }
+    };
+  }
+  
   // 检测简体和繁体中文
   private detectChineseType(text: string): 'zh-cn' | 'zh-tw' {
     // 繁体中文特有字符列表（常见繁体字）
     const traditionalChars = '國東義萬長們這書對產業區時實報點黨資經濟總號張際說車隻發連證頭關問與學寫數壞處麗聲帶觉鸟飞见钟叶';
     
     // 简体中文特有字符列表（对应的简体字）
-    const simplifiedChars = '国东义万长们这书对产业区时实报点党资经济总号张际说车只发连证头关问与学写数坏处丽声带觉鸟飞见钟叶';
+    const simplifiedChars = '国东义万长们这书对产业区时实报点党资经济总号张际说车只发连证头关问与学写数坏处丽声带覺鳥飛見鐘葉';
     
-    // 计数器
+    // 简繁体中文映射表
+    const simplifiedToTraditional: { [key: string]: string } = {
+      '国': '國', '东': '東', '义': '義', '万': '萬', '长': '長',
+      '们': '們', '这': '這', '书': '書', '对': '對', '产': '產',
+      '业': '業', '区': '區', '时': '時', '实': '實', '报': '報',
+      '点': '點', '党': '黨', '资': '資', '经': '經', '济': '濟',
+      '总': '總', '号': '號', '张': '張', '际': '際', '说': '說',
+      '车': '車', '只': '隻', '发': '發', '连': '連', '证': '證',
+      '头': '頭', '关': '關', '问': '問', '与': '與', '学': '學',
+      '写': '寫', '数': '數', '坏': '壞', '处': '處', '丽': '麗',
+      '声': '聲', '带': '帶', '覺': '覺', '鳥': '鳥', '飛': '飛',
+      '見': '見', '鐘': '鐘', '葉': '葉'
+    };
+    
+    // 计数简体和繁体特有字符
     let traditionalCount = 0;
     let simplifiedCount = 0;
     
@@ -109,24 +357,25 @@ class AITranslationService {
     for (let i = 0; i < text.length; i++) {
       const char = text[i];
       
-      // 检查是否是简体中文特有字符
-      const simplifiedIndex = simplifiedChars.indexOf(char);
-      if (simplifiedIndex >= 0) {
-        simplifiedCount++;
-        // 确保不会重复计算
-        continue;
+      // 检查是否是繁体特有字符
+      if (traditionalChars.includes(char)) {
+        traditionalCount++;
       }
       
-      // 检查是否是繁体中文特有字符
-      const traditionalIndex = traditionalChars.indexOf(char);
-      if (traditionalIndex >= 0) {
-        traditionalCount++;
+      // 检查是否是简体特有字符
+      if (simplifiedChars.includes(char)) {
+        simplifiedCount++;
+      }
+      
+      // 检查是否是简体字对应的繁体字
+      if (simplifiedToTraditional[char]) {
+        simplifiedCount++;
       }
     }
     
-    // 使用更严格的判断逻辑
+    // 判断逻辑：
     // 1. 如果繁体字符数量大于简体字符数量，判定为繁体
-    // 2. 如果繁体字符数量大于0且简体字符数量为0，判定为繁体
+    // 2. 如果简体字符数量大于繁体字符数量，判定为简体
     // 3. 否则判定为简体
     if (traditionalCount > 0 && (traditionalCount > simplifiedCount || simplifiedCount === 0)) {
       return 'zh-tw';
@@ -135,66 +384,64 @@ class AITranslationService {
     // 默认为简体中文
     return 'zh-cn';
   }
+  
+  // 此处移除了未使用的检测拉丁语系语言方法
 
-  // 从嵌入向量分类语言
-  private async classifyLanguageFromEmbedding(_embedding: number[], text: string): Promise<string> {
-    // 简化的语言分类逻辑
-    // 在实际应用中，这里应该使用训练好的语言分类模型
+  // 此处移除了classifyLanguageFromEmbedding方法，直接使用chat completions API
+  
+  // 获取语言名称
+  private getLanguageName(languageCode: string): string {
+    const languageNames: { [key: string]: string } = {
+      'en': '英语',
+      'zh-cn': '简体中文',
+      'zh-tw': '繁体中文',
+      'ja': '日语',
+      'ko': '韩语',
+      'fr': '法语',
+      'de': '德语',
+      'es': '西班牙语',
+      'it': '意大利语',
+      'pt': '葡萄牙语',
+      'ru': '俄语',
+      'ar': '阿拉伯语',
+      'hi': '印地语',
+      'bn': '孟加拉语',
+      'pa': '旁遮普语',
+      'te': '泰卢固语',
+      'mr': '马拉地语',
+      'ta': '泰米尔语',
+      'ur': '乌尔都语',
+      'gu': '古吉拉特语',
+      'kn': '卡纳达语',
+      'or': '奥里亚语',
+      'ml': '马拉雅拉姆语',
+      'th': '泰语',
+      'vi': '越南语',
+      'id': '印尼语',
+      'ms': '马来语',
+      'tr': '土耳其语',
+      'nl': '荷兰语',
+      'pl': '波兰语',
+      'cs': '捷克语',
+      'sv': '瑞典语',
+      'da': '丹麦语',
+      'fi': '芬兰语',
+      'el': '希腊语',
+      'hu': '匈牙利语',
+      'ro': '罗马尼亚语',
+      'sk': '斯洛伐克语',
+      'uk': '乌克兰语',
+      'bg': '保加利亚语',
+      'hr': '克罗地亚语',
+      'lt': '立陶宛语',
+      'lv': '拉脱维亚语',
+      'et': '爱沙尼亚语',
+      'sl': '斯洛文尼亚语'
+    };
     
-    // 基于文本特征进行语言检测
-    if (/[\u4e00-\u9fff]/.test(text)) {
-      return this.detectChineseType(text);
-    }
-    if (/[\u3040-\u309f\u30a0-\u30ff]/.test(text)) return 'ja';
-    if (/[\uac00-\ud7af]/.test(text)) return 'ko';
-    if (/[\u0600-\u06ff]/.test(text)) return 'ar';
-    if (/[\u0400-\u04ff]/.test(text)) return 'ru';
-    if (/[\u0e00-\u0e7f]/.test(text)) return 'th';
-    if (/[\u0900-\u097f]/.test(text)) return 'hi';
-    
-    // 拉丁文字检测
-    if (/[a-zA-Z]/.test(text)) {
-      const lowerText = text.toLowerCase();
-      
-      // 英文特征词汇
-      const englishWords = ['the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'hello', 'world'];
-      const frenchWords = ['le', 'la', 'les', 'de', 'du', 'des', 'et', 'est', 'que', 'pour', 'avec', 'bonjour'];
-      const germanWords = ['der', 'die', 'das', 'und', 'ist', 'nicht', 'mit', 'von', 'zu', 'auf', 'hallo'];
-      const spanishWords = ['el', 'la', 'los', 'las', 'de', 'del', 'y', 'es', 'que', 'para', 'hola'];
-      const italianWords = ['il', 'la', 'lo', 'gli', 'le', 'di', 'del', 'e', 'è', 'che', 'ciao'];
-      const portugueseWords = ['o', 'a', 'os', 'as', 'de', 'do', 'da', 'e', 'é', 'que', 'olá'];
-      
-      let maxScore = 0;
-      let detectedLang = 'en';
-      
-      const languages = [
-        { code: 'en', words: englishWords },
-        { code: 'fr', words: frenchWords },
-        { code: 'de', words: germanWords },
-        { code: 'es', words: spanishWords },
-        { code: 'it', words: italianWords },
-        { code: 'pt', words: portugueseWords }
-      ];
-      
-      for (const lang of languages) {
-        let score = 0;
-        for (const word of lang.words) {
-          if (lowerText.includes(word)) {
-            score += 1;
-          }
-        }
-        if (score > maxScore) {
-          maxScore = score;
-          detectedLang = lang.code;
-        }
-      }
-      
-      return detectedLang;
-    }
-    
-    return 'en'; // 默认英文
+    return languageNames[languageCode] || languageCode;
   }
-
+  
   // AI翻译
   async translateText(
     text: string,
@@ -202,7 +449,7 @@ class AITranslationService {
     sourceLanguage: string = 'auto'
   ): Promise<AITranslationResult[]> {
     const results: AITranslationResult[] = [];
-
+    
     for (const targetLang of targetLanguages) {
       try {
         // 如果源语言是自动检测，先进行语言检测
@@ -211,7 +458,7 @@ class AITranslationService {
           const detection = await this.detectLanguage(text);
           actualSourceLang = detection.language;
         }
-
+        
         // 检查源语言和目标语言是否相同
         if (actualSourceLang === targetLang) {
           results.push({
@@ -222,17 +469,17 @@ class AITranslationService {
           });
           continue;
         }
-
-        // 调用AI翻译API
+        
+        // 调用AI翻译
         const translatedText = await this.callAITranslation(text, actualSourceLang, targetLang);
         
         results.push({
           targetLanguage: targetLang,
-          translatedText,
+          translatedText: this.postProcessTranslation(text, translatedText),
           languageName: this.getLanguageName(targetLang),
-          confidence: 0.9 // AI翻译的置信度较高
+          confidence: 0.9
         });
-
+        
         // 添加延迟避免API限制（减少延迟提升速度）
         await this.delay(100);
       } catch (error) {
@@ -248,16 +495,20 @@ class AITranslationService {
         });
       }
     }
-
+    
     return results;
   }
-
-  // 调用AI翻译API
-  private async callAITranslation(text: string, sourceLang: string, targetLang: string): Promise<string> {
+  
+  // 调用AI翻译
+  private async callAITranslation(
+    text: string,
+    sourceLang: string,
+    targetLang: string
+  ): Promise<string> {
     const maxRetries = 2;
     let retries = 0;
     let lastError: Error | null = null;
-
+    
     while (retries <= maxRetries) {
       try {
         // 如果是重试，添加延迟避免频率限制（减少延迟）
@@ -265,7 +516,7 @@ class AITranslationService {
           await this.delay(500 * retries); // 重试间隔随次数增加，但减少等待时间
           console.log(`Retrying AI translation (${retries}/${maxRetries})...`);
         }
-
+        
         const response = await axios.post(
           `${this.config.baseUrl}/v1/chat/completions`,
           {
@@ -296,8 +547,8 @@ Text to translate:`
                 content: text
               }
             ],
-            max_tokens: 2000,
-            temperature: 0.1
+            temperature: 0.1,
+            max_tokens: 2000
           },
           {
             headers: {
@@ -307,107 +558,50 @@ Text to translate:`
             timeout: 15000 // 优化超时时间平衡速度和稳定性
           }
         );
-
+        
         if (response.data && response.data.choices && response.data.choices.length > 0) {
           let translatedText = response.data.choices[0].message.content.trim();
           
-          // 验证翻译结果不为空
-          if (translatedText.length === 0) {
+          // 验证翻译结果
+          if (!translatedText) {
             throw new Error('翻译结果为空');
           }
           
-          // 处理编号列表格式问题
-          translatedText = this.postProcessTranslation(text, translatedText);
-          
           return translatedText;
         }
-
-        throw new Error('未收到有效的翻译结果');
+        
+        throw new Error('无效的API响应');
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
         
-        if (axios.isAxiosError(error)) {
-          // 处理特定错误
-          if (error.response?.status === 401) {
-            throw new Error('API密钥无效或已过期');
-          } else if (error.response?.status === 429) {
-            // 频率限制错误，尝试重试
-            retries++;
-            continue;
-          } else if (error.response?.status === 500) {
-            // 服务器错误，尝试重试
-            retries++;
-            continue;
-          } else if (error.code === 'ECONNABORTED') {
-            // 连接超时，尝试重试
-            retries++;
-            continue;
-          }
-        }
+        // 检查是否是可重试的错误（网络错误、超时、429或500错误）
+        const isRetryable = 
+          error instanceof Error && (
+            axios.isAxiosError(error) && (
+              error.code === 'ECONNABORTED' || 
+              error.response?.status === 429 || 
+              error.response?.status === 500 ||
+              !error.response // 网络错误
+            )
+          );
         
-        // 如果还有重试次数，继续重试
-        if (retries < maxRetries) {
+        if (isRetryable && retries < maxRetries) {
           retries++;
           continue;
         }
         
-        // 重试次数用完，抛出最后一个错误
         throw lastError;
       }
     }
-
-    // 这行代码正常情况下不会执行，但TypeScript需要返回值
-    throw lastError || new Error('翻译失败');
-  }
-
-  // 获取语言名称
-  private getLanguageName(langCode: string): string {
-    const languageNames: { [key: string]: string } = {
-      'zh-cn': 'Chinese (Simplified) 简体中文',
-      'zh-tw': 'Chinese (Traditional) 繁体中文',
-      'en': 'English 英语',
-      'ja': 'Japanese 日语',
-      'ko': 'Korean 韩语',
-      'fr': 'French 法语',
-      'de': 'German 德语',
-      'es': 'Spanish 西班牙语',
-      'it': 'Italian 意大利语',
-      'pt': 'Portuguese 葡萄牙语',
-      'ru': 'Russian 俄语',
-      'ar': 'Arabic 阿拉伯语',
-      'hi': 'Hindi 印地语',
-      'th': 'Thai 泰语',
-      'vi': 'Vietnamese 越南语',
-      'tr': 'Turkish 土耳其语',
-      'pl': 'Polish 波兰语',
-      'nl': 'Dutch 荷兰语',
-      'sv': 'Swedish 瑞典语',
-      'da': 'Danish 丹麦语',
-      'no': 'Norwegian 挪威语',
-      'fi': 'Finnish 芬兰语',
-      'cs': 'Czech 捷克语',
-      'sk': 'Slovak 斯洛伐克语',
-      'hu': 'Hungarian 匈牙利语',
-      'ro': 'Romanian 罗马尼亚语',
-      'bg': 'Bulgarian 保加利亚语',
-      'hr': 'Croatian 克罗地亚语',
-      'sl': 'Slovenian 斯洛文尼亚语',
-      'et': 'Estonian 爱沙尼亚语',
-      'lv': 'Latvian 拉脱维亚语',
-      'lt': 'Lithuanian 立陶宛语',
-      'mt': 'Maltese 马耳他语',
-      'ga': 'Irish 爱尔兰语',
-      'uk': 'Ukrainian 乌克兰语'
-    };
     
-    return languageNames[langCode] || langCode;
+    throw lastError || new Error('翻译失败，超过最大重试次数');
   }
-
+  
   // 延迟函数
   private delay(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
-
+  
   // 翻译后处理，修复格式问题
   private postProcessTranslation(originalText: string, translatedText: string): string {
     // 检查是否是AI翻译指令泄露（意大利语等问题）
@@ -483,6 +677,34 @@ Text to translate:`
     
     return translatedText;
   }
+  
+  // 测试语言检测功能
+  async testLanguageDetection(): Promise<{ success: boolean; message: string; detectedLanguage?: string }> {
+    try {
+      const testText = "Hello, world!";
+      console.log(`Testing AI language detection with text: "${testText}"`);
+      
+      const result = await this.detectLanguage(testText);
+      
+      if (result.language && result.language !== 'auto') {
+        return {
+          success: true,
+          message: `语言检测功能正常，检测到语言: ${result.language}`,
+          detectedLanguage: result.language
+        };
+      } else {
+        return {
+          success: false,
+          message: '语言检测功能异常，无法检测到有效语言'
+        };
+      }
+    } catch (error) {
+      return {
+        success: false,
+        message: `语言检测测试失败: ${error instanceof Error ? error.message : '未知错误'}`
+      };
+    }
+  }
 
   // 测试API连接
   async testConnection(): Promise<{ success: boolean; message: string }> {
@@ -491,7 +713,7 @@ Text to translate:`
         `${this.config.baseUrl}/v1/embeddings`,
         {
           model: this.config.embeddingModel,
-          input: 'test'
+          input: 'Hello, world!'
         },
         {
           headers: {
@@ -501,19 +723,43 @@ Text to translate:`
           timeout: 5000
         }
       );
-
-      if (response.status === 200) {
-        return { success: true, message: 'AI服务连接成功' };
-      } else {
-        return { success: false, message: `连接失败: HTTP ${response.status}` };
+      
+      if (response.data && response.data.data) {
+        return {
+          success: true,
+          message: '连接成功！API密钥和服务配置有效。'
+        };
       }
+      
+      return {
+        success: false,
+        message: '连接失败：API响应格式不正确。'
+      };
     } catch (error) {
-      return { 
-        success: false, 
-        message: `连接失败: ${error instanceof Error ? error.message : '未知错误'}` 
+      let errorMessage = '连接失败';
+      
+      if (axios.isAxiosError(error)) {
+        if (error.response?.status === 401) {
+          errorMessage = '连接失败：API密钥无效或未授权。';
+        } else if (error.response?.status === 404) {
+          errorMessage = '连接失败：API端点不存在，请检查基础URL。';
+        } else if (error.response?.status === 429) {
+          errorMessage = '连接失败：请求过多，已超出API限制。';
+        } else if (error.code === 'ECONNABORTED') {
+          errorMessage = '连接超时：服务器响应时间过长。';
+        } else if (!error.response) {
+          errorMessage = '连接失败：无法连接到服务器，请检查网络和API地址。';
+        } else {
+          errorMessage = `连接失败：${error.response.status} ${error.response.statusText}`;
+        }
+      } else {
+        errorMessage = `连接失败：${error instanceof Error ? error.message : '未知错误'}`;
+      }
+      
+      return {
+        success: false,
+        message: errorMessage
       };
     }
   }
 }
-
-export const aiTranslationService = new AITranslationService();

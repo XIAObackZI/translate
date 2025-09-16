@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { aiTranslationService } from './aiTranslationService';
+import { AITranslationService } from './aiTranslationService';
 
 export interface TranslationError {
   type: 'network' | 'cors' | 'blocked' | 'timeout' | 'unknown';
@@ -68,7 +68,12 @@ export const POPULAR_LANGUAGES = [
 
 class TranslationService {
   private apiUrl = 'https://translate.googleapis.com/translate_a/single';
-  private aiService = aiTranslationService;
+  private aiService = new AITranslationService({
+    apiKey: 'sk-eocbxqvkwhykgatibqwplhnzozbgoxmxpzbttfvrccylpxxa',
+    embeddingModel: 'netease-youdao/bce-embedding-base_v1',
+    translationModel: 'tencent/Hunyuan-MT-7B',
+    baseUrl: 'https://api.siliconflow.cn'
+  });
 
   private analyzeError(error: any): TranslationError {
     const errorMessage = error?.message || error?.toString() || '未知错误';
@@ -349,6 +354,36 @@ class TranslationService {
     }
   }
 
+  // Bing语言检测
+  async detectLanguageBing(text: string): Promise<string> {
+    try {
+      // 使用Bing翻译API进行语言检测
+      const response = await axios.post('https://api.cognitive.microsofttranslator.com/detect', 
+        [{ text }], 
+        {
+          params: {
+            'api-version': '3.0'
+          },
+          headers: {
+            'Ocp-Apim-Subscription-Key': 'your-bing-key', // 这里需要配置Bing API密钥
+            'Content-Type': 'application/json'
+          },
+          timeout: 5000
+        }
+      );
+
+      if (response.data && response.data[0] && response.data[0].language) {
+        const detectedLang = response.data[0].language;
+        return this.normalizeLanguageCode(detectedLang);
+      }
+      
+      throw new Error('Bing detection failed');
+    } catch (error) {
+      console.warn('Bing language detection failed, falling back to local detection:', error);
+      return this.detectLanguage(text);
+    }
+  }
+
   // 获取AI服务配置
   getAIConfig() {
     return this.aiService.getConfig();
@@ -362,6 +397,11 @@ class TranslationService {
   // 测试AI服务连接
   async testAIConnection() {
     return await this.aiService.testConnection();
+  }
+
+  // 测试AI语言检测
+  async testAILanguageDetection() {
+    return await this.aiService.testLanguageDetection();
   }
 
   private async makeTranslationRequest(text: string, sourceLang: string, targetLang: string) {
